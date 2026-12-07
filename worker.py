@@ -1,4 +1,5 @@
 import asyncio
+import base64
 import json
 import os
 import re
@@ -10,6 +11,39 @@ from aiohttp import ClientError, ClientSession, ClientTimeout, web
 
 lock = asyncio.Lock()
 JOBS_DIR = Path(os.getenv("JOBS_DIR", "/data/jobs"))
+MAX_ATTACHMENTS = 3
+MAX_ATTACHMENT_BYTES = 8 * 1024 * 1024
+MAX_TOTAL_ATTACHMENT_BYTES = 10 * 1024 * 1024
+ATTACHMENTS_DIR = "/attachments"
+
+
+def safe_filename(filename: str, index: int) -> str:
+    """경로 구분자와 특수 문자를 제거하고 번호를 붙여 겹치지 않는 파일 이름을 만듭니다."""
+    base = filename.replace("\\", "/").rsplit("/", 1)[-1]
+    base = re.sub(r"[^\w.\-]", "_", base).lstrip(".")[:100]
+    return f"{index}_{base or 'attachment'}"
+
+
+def parse_attachments(raw: object) -> list[tuple[str, bytes]]:
+    """요청의 첨부 파일 목록을 검증하고 (안전한 파일 이름, 내용) 목록으로 돌려줍니다."""
+    if raw is None:
+        return []
+    if not isinstance(raw, list) or len(raw) > MAX_ATTACHMENTS:
+        raise ValueError
+    files: list[tuple[str, bytes]] = []
+    total = 0
+    for item in raw:
+        if not isinstance(item, dict):
+            raise ValueError
+        filename, encoded = item.get("filename"), item.get("data")
+        if not isinstance(filename, str) or not isinstance(encoded, str):
+            raise ValueError
+        data = base64.b64decode(encoded, validate=True)
+        total += len(data)
+        if len(data) > MAX_ATTACHMENT_BYTES or total > MAX_TOTAL_ATTACHMENT_BYTES:
+            raise ValueError
+        files.append((safe_filename(filename, len(files) + 1), data))
+    return files
 
 
 async def run(request: web.Request) -> web.Response:
@@ -42,7 +76,8 @@ async def run(request: web.Request) -> web.Response:
             await cleanup.wait()
 
 
-app = web.Application()
+# 첨부 파일이 base64로 전달되므로 기본 1MB 요청 제한을 늘립니다.
+app = web.Application(client_max_size=16 * 1024 * 1024)
 app.router.add_post("/run", run)
 
 
@@ -100,6 +135,14 @@ async def develop(request: web.Request) -> web.Response:
             raise ValueError
     except (ValueError, AttributeError):
         return web.json_response({"message": "작업 지시는 1~1500자로 입력해 주세요."}, status=400)
+    try:
+        attachments = parse_attachments(data.get("attachments"))
+    except ValueError:
+        return web.json_response({"message": f"첨부 파일은 최대 {MAX_ATTACHMENTS}개, 파일당 8MB, 합계 10MB까지 가능합니다."}, status=400)
+    prompt = task
+    if attachments:
+        paths = "\n".join(f"- {ATTACHMENTS_DIR}/{filename}" for filename, _ in attachments)
+        prompt += f"\n\n사용자가 다음 파일을 첨부했습니다. 작업에 필요하면 Read 도구로 확인하세요. 이 파일들은 저장소 밖에 있으며 저장소에 복사해야 할 때만 복사하세요.\n{paths}"
     if lock.locked():
         return web.json_response({"message": "다른 작업이 실행 중입니다."}, status=409)
     async with lock:
@@ -114,13 +157,26 @@ async def develop(request: web.Request) -> web.Response:
                 _, base_commit = await command("git", "-C", str(repo), "rev-parse", "HEAD")
                 _, base_ref = await command("git", "-C", str(repo), "symbolic-ref", "--short", "refs/remotes/origin/HEAD")
                 base_branch = base_ref.strip().removeprefix("origin/")
-                script = 'cp -R /source /tmp/repo && cd /tmp/repo && exec claude -p --permission-mode acceptEdits --tools Read,Edit,Write,Glob,Grep --max-turns 20 -- "$1"'
-                code, output = await command("docker", "create", "--name", name, "--memory", "1g", "--cpus", "1", "--pids-limit", "128", "--cap-drop", "ALL", "--security-opt", "no-new-privileges", "-v", os.getenv("CLAUDE_VOLUME", "alpaca-bot_claude-home") + ":/home/claude", "--entrypoint", "sh", os.getenv("CLAUDE_IMAGE", "alpaca-bot-claude"), "-c", script, "sh", task)
+                add_dir = f" --add-dir {ATTACHMENTS_DIR}" if attachments else ""
+                script = f'cp -R /source /tmp/repo && cd /tmp/repo && exec claude -p --permission-mode acceptEdits --tools Read,Edit,Write,Glob,Grep --max-turns 20{add_dir} -- "$1"'
+                code, output = await command("docker", "create", "--name", name, "--memory", "1g", "--cpus", "1", "--pids-limit", "128", "--cap-drop", "ALL", "--security-opt", "no-new-privileges", "-v", os.getenv("CLAUDE_VOLUME", "alpaca-bot_claude-home") + ":/home/claude", "--entrypoint", "sh", os.getenv("CLAUDE_IMAGE", "alpaca-bot-claude"), "-c", script, "sh", prompt)
                 if code:
                     return web.json_response({"message": "Claude 컨테이너 생성 실패: " + output[-1000:]}, status=500)
                 code, output = await command("docker", "cp", str(repo), name + ":/source")
                 if code:
                     return web.json_response({"message": "저장소 전달 실패: " + output[-1000:]}, status=500)
+                if attachments:
+                    # 첨부 파일은 저장소 밖 디렉터리에 두어 diff에 섞이지 않게 합니다.
+                    attachment_dir = Path(tmp) / "attachments"
+                    attachment_dir.mkdir(mode=0o755)
+                    attachment_dir.chmod(0o755)
+                    for filename, content in attachments:
+                        file_path = attachment_dir / filename
+                        file_path.write_bytes(content)
+                        file_path.chmod(0o644)
+                    code, output = await command("docker", "cp", str(attachment_dir), name + ":" + ATTACHMENTS_DIR)
+                    if code:
+                        return web.json_response({"message": "첨부 파일 전달 실패: " + output[-1000:]}, status=500)
                 code, output = await command("docker", "start", "-a", name, timeout=420)
                 if code:
                     return web.json_response({"message": f"Claude 실행 실패 ({code}):\n{output[-1400:]}"}, status=500)
@@ -146,7 +202,7 @@ async def develop(request: web.Request) -> web.Response:
                     jobs_dir = JOBS_DIR
                     jobs_dir.mkdir(parents=True, exist_ok=True, mode=0o700)
                     job_path = jobs_dir / (job_id + ".json")
-                    job_path.write_text(json.dumps({"base_commit": base_commit.strip(), "base_branch": base_branch, "task": task, "diff": diff, "test_summary": test_summary}), encoding="utf-8")
+                    job_path.write_text(json.dumps({"base_commit": base_commit.strip(), "base_branch": base_branch, "task": task, "attachments": [filename for filename, _ in attachments], "diff": diff, "test_summary": test_summary}), encoding="utf-8")
                     job_path.chmod(0o600)
                 return web.json_response({"message": f"Claude 작업 완료. {test_summary}\n" + (f"작업 ID: {job_id}\n" if diff else "변경 사항이 없습니다.\n") + output[-1000:], "diff": diff})
         except (asyncio.TimeoutError, OSError):
@@ -211,7 +267,7 @@ async def create_pr(request: web.Request) -> web.Response:
                     code, _ = await command("env", "GIT_ASKPASS=" + str(askpass), "GIT_TERMINAL_PROMPT=0", "git", "-C", str(repo), "push", "origin", "HEAD:refs/heads/" + branch)
                     if code:
                         return web.json_response({"message": "브랜치 push에 실패했습니다. GitHub 토큰 권한을 확인하세요."}, status=500)
-                payload = {"title": "[Alpaca] " + job["task"].splitlines()[0][:90], "head": branch, "base": job["base_branch"], "body": "요청: " + job["task"] + "\n\n검사: " + job["test_summary"], "draft": True}
+                payload = {"title": "[Alpaca] " + job["task"].splitlines()[0][:90], "head": branch, "base": job["base_branch"], "body": "요청: " + job["task"] + ("\n\n첨부 파일: " + ", ".join(job["attachments"]) if job.get("attachments") else "") + "\n\n검사: " + job["test_summary"], "draft": True}
                 async with session.post("https://api.github.com/repos/deserted335/alpaca-bot/pulls", json=payload) as response:
                     result = await response.json()
                     if response.status != 201:

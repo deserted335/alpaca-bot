@@ -1,3 +1,4 @@
+import base64
 import logging
 import os
 import io
@@ -106,17 +107,41 @@ async def repo_test(interaction: discord.Interaction) -> None:
     await send_result(interaction, message)
 
 
+MAX_ATTACHMENT_BYTES = 8 * 1024 * 1024
+MAX_TOTAL_ATTACHMENT_BYTES = 10 * 1024 * 1024
+
+
 @bot.tree.command(name="develop", description="Claude에게 저장소 수정 작업을 요청합니다.")
-@app_commands.describe(task="수행할 작업")
-async def develop(interaction: discord.Interaction, task: str) -> None:
+@app_commands.describe(task="수행할 작업", file1="참고할 파일이나 이미지 (선택)",
+                       file2="참고할 파일이나 이미지 (선택)", file3="참고할 파일이나 이미지 (선택)")
+async def develop(interaction: discord.Interaction, task: str,
+                  file1: discord.Attachment | None = None,
+                  file2: discord.Attachment | None = None,
+                  file3: discord.Attachment | None = None) -> None:
     owner_id = os.getenv("DISCORD_OWNER_ID", "")
     if not owner_id.isdecimal() or interaction.user.id != int(owner_id):
         await interaction.response.send_message("이 명령을 실행할 권한이 없습니다.", ephemeral=True)
         return
+    files = [f for f in (file1, file2, file3) if f is not None]
+    if any(f.size > MAX_ATTACHMENT_BYTES for f in files) or sum(f.size for f in files) > MAX_TOTAL_ATTACHMENT_BYTES:
+        await interaction.response.send_message("첨부 파일은 파일당 8MB, 합계 10MB까지 가능합니다.", ephemeral=True)
+        return
     await interaction.response.defer(thinking=True, ephemeral=True)
     try:
+        attachments = [
+            {"filename": f.filename, "data": base64.b64encode(await f.read()).decode("ascii")}
+            for f in files
+        ]
+    except discord.HTTPException:
+        logger.exception("Attachment download failed")
+        await send_result(interaction, "첨부 파일을 내려받지 못했습니다. 다시 시도해 주세요.")
+        return
+    payload: dict[str, object] = {"task": task}
+    if attachments:
+        payload["attachments"] = attachments
+    try:
         async with aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=600)) as session:
-            async with session.post("http://worker:8080/develop", json={"task": task}) as response:
+            async with session.post("http://worker:8080/develop", json=payload) as response:
                 result = await response.json()
         message = result.get("message", "작업 결과가 없습니다.")
         diff = result.get("diff", "")
