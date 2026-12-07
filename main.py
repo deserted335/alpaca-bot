@@ -79,6 +79,31 @@ async def send_job_id(interaction: discord.Interaction, job_id: str) -> None:
     await interaction.followup.send(content, ephemeral=True)
 
 
+TASK_MESSAGE_LIMIT = 1900
+
+
+def split_task_message(task: str) -> list[str]:
+    """요청한 작업 내용을 Discord 메시지 길이 제한에 맞게 나눕니다."""
+    content = f"📝 **작업 요청**\n{task}"
+    return [content[i:i + TASK_MESSAGE_LIMIT] for i in range(0, len(content), TASK_MESSAGE_LIMIT)]
+
+
+async def send_task(interaction: discord.Interaction, task: str) -> None:
+    """요청한 작업 내용을 결과보다 먼저 별도 메시지로 게시합니다."""
+    no_mentions = discord.AllowedMentions.none()
+    chunks = split_task_message(task)
+    channel = interaction.channel
+    if isinstance(channel, discord.abc.Messageable):
+        try:
+            for chunk in chunks:
+                await channel.send(chunk, allowed_mentions=no_mentions)
+            return
+        except discord.HTTPException:
+            logger.exception("Failed to send task to channel=%s", interaction.channel_id)
+    for chunk in chunks:
+        await interaction.followup.send(chunk, ephemeral=True, allowed_mentions=no_mentions)
+
+
 @bot.tree.command(name="ping", description="Pong으로 응답합니다.")
 async def ping(interaction: discord.Interaction) -> None:
     await interaction.response.send_message("Pong!")
@@ -147,6 +172,7 @@ async def develop(interaction: discord.Interaction, task: str,
         ]
     except discord.HTTPException:
         logger.exception("Attachment download failed")
+        await send_task(interaction, task)
         await send_result(interaction, "첨부 파일을 내려받지 못했습니다. 다시 시도해 주세요.")
         return
     payload: dict[str, object] = {"task": task}
@@ -156,19 +182,23 @@ async def develop(interaction: discord.Interaction, task: str,
         async with aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=600)) as session:
             async with session.post("http://worker:8080/develop", json=payload) as response:
                 result = await response.json()
-        message = result.get("message", "작업 결과가 없습니다.")
-        diff = result.get("diff", "")
-        job_id = result.get("job_id", "")
-        if diff:
-            attachment = discord.File(io.BytesIO(diff.encode("utf-8")), filename="changes.patch")
-            await send_result(interaction, message, file=attachment)
-        else:
-            await send_result(interaction, message)
-        if job_id:
-            await send_job_id(interaction, job_id)
     except (aiohttp.ClientError, TimeoutError):
         logger.exception("Development request failed")
+        await send_task(interaction, task)
         await send_result(interaction, "작업 서버에 연결할 수 없거나 시간이 초과됐습니다.")
+        return
+    message = result.get("message", "작업 결과가 없습니다.")
+    diff = result.get("diff", "")
+    job_id = result.get("job_id", "")
+    # 요청한 작업 내용을 먼저 별도 메시지로 보낸 뒤 결과를 보냅니다.
+    await send_task(interaction, task)
+    if diff:
+        attachment = discord.File(io.BytesIO(diff.encode("utf-8")), filename="changes.patch")
+        await send_result(interaction, message, file=attachment)
+    else:
+        await send_result(interaction, message)
+    if job_id:
+        await send_job_id(interaction, job_id)
 
 
 @bot.tree.command(name="pr", description="검토한 작업으로 GitHub 초안 PR을 만듭니다.")
