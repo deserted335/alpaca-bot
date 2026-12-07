@@ -32,6 +32,13 @@ python maishift_check.py profile 비공개핸들  # 비공개 프로필 → 403 
 python maishift_check.py ratelimit 내핸들    # 429가 날 때까지 반복 (앱 예산 120유닛을 모두 씀)
 ```
 
+Discord에서도 같은 조회를 할 수 있습니다. `.env`에 `MAISHIFT_API_KEY=발급받은_키`를 추가하고 `docker compose up -d --build`로 반영하세요.
+
+- `/profile handle:핸들 [region]` — 이름과 레이팅 (5유닛)
+- `/b50 handle:핸들 [region]` — B50 목록 (10유닛). 메시지 길이 제한을 넘으면 요약과 함께 전체 목록을 텍스트 파일로 첨부합니다.
+
+두 명령은 공개 데이터만 읽으므로 소유자 제한 없이 누구나 실행할 수 있으며, 앱 예산을 함께 사용합니다.
+
 앱 예산은 120유닛이고 초당 2유닛씩 회복됩니다. 오류 안내문은 `python -m unittest tests.test_maishift_check`로 네트워크 없이 확인할 수 있습니다.
 
 ## Docker로 실행
