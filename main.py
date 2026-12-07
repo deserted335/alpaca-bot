@@ -258,12 +258,15 @@ async def maishift_get(path: str, params: dict[str, str] | None = None) -> tuple
         raise maishift.MaishiftError(None, None, f"연결 실패: {err}") from None
 
 
-def region_params(region: app_commands.Choice[str] | None) -> dict[str, str] | None:
-    return {"region": region.value} if region else None
+DEFAULT_REGION = "intl"
+
+
+def region_params(region: app_commands.Choice[str] | None) -> dict[str, str]:
+    return {"region": region.value if region else DEFAULT_REGION}
 
 
 @bot.tree.command(name="profile", description="maishift 공개 프로필의 이름과 레이팅을 조회합니다.")
-@app_commands.describe(handle="maishift 핸들", region="지역 (기본값: 플레이어의 기본 지역)")
+@app_commands.describe(handle="maishift 핸들", region="지역 (기본값: intl)")
 @app_commands.choices(region=REGION_CHOICES)
 async def maishift_profile(interaction: discord.Interaction, handle: str,
                            region: app_commands.Choice[str] | None = None) -> None:
@@ -278,7 +281,7 @@ async def maishift_profile(interaction: discord.Interaction, handle: str,
 
 
 @bot.tree.command(name="b50", description="maishift 공개 기록에서 B50(신곡 15 + 구곡 35)을 보여줍니다.")
-@app_commands.describe(handle="maishift 핸들", region="지역 (기본값: 플레이어의 기본 지역)")
+@app_commands.describe(handle="maishift 핸들", region="지역 (기본값: intl)")
 @app_commands.choices(region=REGION_CHOICES)
 async def maishift_b50(interaction: discord.Interaction, handle: str,
                        region: app_commands.Choice[str] | None = None) -> None:
