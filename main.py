@@ -66,6 +66,19 @@ async def send_result(interaction: discord.Interaction, content: str, file: disc
         await interaction.followup.send(content, ephemeral=True)
 
 
+async def send_job_id(interaction: discord.Interaction, job_id: str) -> None:
+    """작업 ID만 코드 블록으로 담은 별도 메시지를 보내 복사하기 쉽게 합니다."""
+    content = f"```\n{job_id}\n```"
+    channel = interaction.channel
+    if isinstance(channel, discord.abc.Messageable):
+        try:
+            await channel.send(content)
+            return
+        except discord.HTTPException:
+            logger.exception("Failed to send job id to channel=%s", interaction.channel_id)
+    await interaction.followup.send(content, ephemeral=True)
+
+
 @bot.tree.command(name="ping", description="Pong으로 응답합니다.")
 async def ping(interaction: discord.Interaction) -> None:
     await interaction.response.send_message("Pong!")
@@ -145,11 +158,14 @@ async def develop(interaction: discord.Interaction, task: str,
                 result = await response.json()
         message = result.get("message", "작업 결과가 없습니다.")
         diff = result.get("diff", "")
+        job_id = result.get("job_id", "")
         if diff:
             attachment = discord.File(io.BytesIO(diff.encode("utf-8")), filename="changes.patch")
             await send_result(interaction, message, file=attachment)
         else:
             await send_result(interaction, message)
+        if job_id:
+            await send_job_id(interaction, job_id)
     except (aiohttp.ClientError, TimeoutError):
         logger.exception("Development request failed")
         await send_result(interaction, "작업 서버에 연결할 수 없거나 시간이 초과됐습니다.")
