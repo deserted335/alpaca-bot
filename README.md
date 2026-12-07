@@ -10,7 +10,7 @@ Python `discord.py`로 만든 Discord 봇입니다. 현재 `/ping` 명령에 `Po
 
 `docker compose --profile manual build claude`로 이미지를 만들고 `docker compose --profile manual run --rm claude auth login`으로 본인이 직접 Claude 구독 계정에 로그인합니다. 로그인 정보는 `claude-home` Docker 볼륨에 보관됩니다. Claude Code가 Anthropic에 접속하려면 네트워크가 필요합니다.
 
-`/develop task:작업내용`은 소유자만 사용할 수 있습니다. GitHub 기본 브랜치를 새로 복제해 Claude Code가 수정하며, 결과를 patch 파일로 전달합니다. 변경은 자동으로 반영되지 않습니다. Claude의 Bash 도구는 비활성화하며 별도의 네트워크 없는 컨테이너에서 Python 문법 검사를 실행합니다. 이 검사는 프로젝트의 전체 테스트가 아닙니다. Claude 작업 컨테이너는 인증 볼륨과 인터넷에 접근할 수 있으므로 신뢰하는 저장소와 지시만 사용하세요. 최초 실행 전에 Claude 이미지를 빌드하고 로그인해야 합니다.
+`/develop task:작업내용`은 소유자만 사용할 수 있습니다. GitHub 기본 브랜치를 새로 복제해 Claude Code가 수정하며, 결과를 patch 파일로 전달합니다. 결과를 보내기 전에 요청한 작업 내용을 별도 메시지로 먼저 게시합니다. 변경은 자동으로 반영되지 않습니다. Claude의 Bash 도구는 비활성화하며 별도의 네트워크 없는 컨테이너에서 Python 문법 검사를 실행합니다. 이 검사는 프로젝트의 전체 테스트가 아닙니다. Claude 작업 컨테이너는 인증 볼륨과 인터넷에 접근할 수 있으므로 신뢰하는 저장소와 지시만 사용하세요. 최초 실행 전에 Claude 이미지를 빌드하고 로그인해야 합니다.
 
 `/develop`에는 `file1`~`file3` 옵션으로 참고할 파일이나 이미지(스크린샷, 디자인 시안, 로그 등)를 최대 3개까지 첨부할 수 있습니다. 파일당 8MB, 합계 10MB까지 허용합니다. 첨부 파일은 Claude 컨테이너의 저장소 밖 `/attachments`에 놓이며, Claude가 Read 도구로 확인합니다. Claude가 직접 저장소에 복사하지 않는 한 patch에는 포함되지 않습니다.
 
