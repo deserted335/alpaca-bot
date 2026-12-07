@@ -42,7 +42,7 @@ worker 컨테이너 (작업 관리, Docker 제어)
 | `/ping` | 봇 연결 확인 |
 | `/run` | 제한된 작업 컨테이너에서 고정된 echo 명령 실행 |
 | `/repo_test` | 공개 저장소를 임시 복제하고 README 시험 수정, Python 문법 검사 및 diff 반환 |
-| `/develop task:...` | Claude Code로 저장소 복사본 수정, 별도 Python 문법 검사, `changes.patch`와 작업 ID 반환 |
+| `/develop task:... [file1~3]` | Claude Code로 저장소 복사본 수정(선택적으로 파일·이미지 최대 3개 첨부), 별도 Python 문법 검사, `changes.patch`와 작업 ID 반환 |
 | `/pr job_id:...` | 저장된 패치를 기준으로 별도 브랜치를 push하고 초안 PR 생성 |
 
 - 현재 작업 대상은 `deserted335/alpaca-bot` 공개 저장소로 고정되어 있다.
