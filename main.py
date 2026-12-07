@@ -7,6 +7,8 @@ import aiohttp
 import discord
 from discord import app_commands
 
+import maishift_check as maishift
+
 
 logging.basicConfig(
     level=os.getenv("LOG_LEVEL", "INFO").upper(),
@@ -187,6 +189,86 @@ async def create_pr(interaction: discord.Interaction, job_id: str) -> None:
     except (aiohttp.ClientError, TimeoutError):
         logger.exception("PR request failed")
         await send_result(interaction, "PR 요청에 실패했습니다. GitHub 브랜치와 서버 로그를 확인하세요.")
+
+
+REGION_CHOICES = [
+    app_commands.Choice(name="국제판 (intl)", value="intl"),
+    app_commands.Choice(name="일본판 (jp)", value="jp"),
+    app_commands.Choice(name="북미 (na)", value="na"),
+]
+
+
+async def maishift_get(path: str, params: dict[str, str] | None = None) -> tuple[dict, dict]:
+    """maishift API에 GET 요청을 보내 (JSON 본문, 레이트 리밋 정보)를 돌려줍니다.
+
+    실패하면 maishift_check.MaishiftError를 발생시킵니다.
+    """
+    api_key = os.getenv("MAISHIFT_API_KEY", "").strip()
+    if not api_key:
+        raise maishift.MaishiftError(401, "missing_api_key", "MAISHIFT_API_KEY가 설정되지 않았습니다.")
+    headers = {"X-API-Key": api_key, "Accept": "application/json", "User-Agent": maishift.USER_AGENT}
+    try:
+        async with aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=maishift.TIMEOUT)) as session:
+            async with session.get(maishift.BASE_URL + path, params=params, headers=headers) as response:
+                try:
+                    body = await response.json(content_type=None)
+                except ValueError:
+                    body = {}
+                if response.status >= 400:
+                    error = body.get("error", {}) if isinstance(body, dict) else {}
+                    raise maishift.MaishiftError(
+                        response.status, error.get("code"), error.get("message", response.reason or ""),
+                        maishift._int_or_none(response.headers.get("Retry-After")))
+                limits = {
+                    "limit": maishift._int_or_none(response.headers.get("X-RateLimit-Limit")),
+                    "remaining": maishift._int_or_none(response.headers.get("X-RateLimit-Remaining")),
+                }
+                return body, limits
+    except (aiohttp.ClientError, TimeoutError) as err:
+        raise maishift.MaishiftError(None, None, f"연결 실패: {err}") from None
+
+
+def region_params(region: app_commands.Choice[str] | None) -> dict[str, str] | None:
+    return {"region": region.value} if region else None
+
+
+@bot.tree.command(name="profile", description="maishift 공개 프로필의 이름과 레이팅을 조회합니다.")
+@app_commands.describe(handle="maishift 핸들", region="지역 (기본값: 플레이어의 기본 지역)")
+@app_commands.choices(region=REGION_CHOICES)
+async def maishift_profile(interaction: discord.Interaction, handle: str,
+                           region: app_commands.Choice[str] | None = None) -> None:
+    await interaction.response.defer(thinking=True, ephemeral=True)
+    try:
+        data, limits = await maishift_get(maishift.profile_path(handle), region_params(region))
+    except maishift.MaishiftError as err:
+        await send_result(interaction, maishift.describe_error(err, handle))
+        return
+    logger.info("maishift profile handle=%s remaining=%s", handle, limits.get("remaining"))
+    await send_result(interaction, maishift.format_profile(data))
+
+
+@bot.tree.command(name="b50", description="maishift 공개 기록에서 B50(신곡 15 + 구곡 35)을 보여줍니다.")
+@app_commands.describe(handle="maishift 핸들", region="지역 (기본값: 플레이어의 기본 지역)")
+@app_commands.choices(region=REGION_CHOICES)
+async def maishift_b50(interaction: discord.Interaction, handle: str,
+                       region: app_commands.Choice[str] | None = None) -> None:
+    await interaction.response.defer(thinking=True, ephemeral=True)
+    try:
+        data, limits = await maishift_get(maishift.profile_path(handle, "/records"), region_params(region))
+    except maishift.MaishiftError as err:
+        await send_result(interaction, maishift.describe_error(err, handle))
+        return
+    logger.info("maishift b50 handle=%s remaining=%s", handle, limits.get("remaining"))
+    text = maishift.format_b50(data)
+    block = f"```\n{text}\n```"
+    if len(block) <= 1900:
+        await send_result(interaction, block)
+        return
+    # 메시지 길이 제한을 넘으면 요약만 본문에 쓰고 전체 목록은 파일로 첨부합니다.
+    lines = text.splitlines()
+    summary = f"```\n{lines[0]}\n{lines[-1]}\n```전체 목록은 첨부 파일을 확인하세요."
+    file = discord.File(io.BytesIO(text.encode("utf-8")), filename=f"b50_{data.get('handle', handle)}.txt")
+    await send_result(interaction, summary, file=file)
 
 
 @bot.event
