@@ -148,7 +148,7 @@ async def develop(request: web.Request) -> web.Response:
                     job_path = jobs_dir / (job_id + ".json")
                     job_path.write_text(json.dumps({"base_commit": base_commit.strip(), "base_branch": base_branch, "task": task, "diff": diff, "test_summary": test_summary}), encoding="utf-8")
                     job_path.chmod(0o600)
-                return web.json_response({"message": f"Claude 작업 완료. {test_summary}\n" + (f"작업 ID: {job_id}\n" if diff else "변경 사항이 없습니다.\n") + output[-1000:], "diff": diff})
+                return web.json_response({"message": f"Claude 작업 완료. {test_summary}\n" + (f"작업 ID: `{job_id}`\n" if diff else "변경 사항이 없습니다.\n") + output[-1000:], "diff": diff, "job_id": job_id if diff else ""})
         except (asyncio.TimeoutError, OSError):
             return web.json_response({"message": "작업 실행 오류 또는 시간 초과"}, status=500)
         finally:
