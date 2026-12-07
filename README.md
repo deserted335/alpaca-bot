@@ -18,6 +18,22 @@ Python `discord.py`로 만든 Discord 봇입니다. 현재 `/ping` 명령에 `Po
 
 작업 관리 컨테이너만 Docker 소켓을 사용합니다. Docker 소켓은 호스트 관리자 수준의 권한을 제공하므로 작업 관리자와 그 내부 네트워크는 신뢰할 수 있는 코드로만 운영해야 합니다. 작업 컨테이너에는 소켓이나 봇 토큰을 전달하지 않습니다.
 
+## maishift API 확인
+
+`maishift_check.py`는 표준 라이브러리만 쓰는 터미널용 스크립트입니다. maishift 설정 › Developer에서 발급한 키를 환경변수로 전달합니다. 키는 저장소에 커밋하지 마세요.
+
+```sh
+export MAISHIFT_API_KEY=발급받은_키
+python maishift_check.py versions            # 키 테스트 (1유닛)
+python maishift_check.py profile 내핸들      # 이름과 레이팅 (5유닛)
+python maishift_check.py b50 내핸들          # B50 목록 (10유닛)
+python maishift_check.py notfound            # 없는 핸들 → 404 안내 (5유닛)
+python maishift_check.py profile 비공개핸들  # 비공개 프로필 → 403 안내 (5유닛)
+python maishift_check.py ratelimit 내핸들    # 429가 날 때까지 반복 (앱 예산 120유닛을 모두 씀)
+```
+
+앱 예산은 120유닛이고 초당 2유닛씩 회복됩니다. 오류 안내문은 `python -m unittest tests.test_maishift_check`로 네트워크 없이 확인할 수 있습니다.
+
 ## Docker로 실행
 
 1. Discord Developer Portal에서 애플리케이션과 Bot을 만들고 Bot Token을 준비합니다.
