@@ -147,6 +147,25 @@ async def repo_test(interaction: discord.Interaction) -> None:
     await send_result(interaction, message)
 
 
+@bot.tree.command(name="lei_up", description="lore 메일 검색(lei up --all)을 지금 갱신합니다.")
+async def lei_up(interaction: discord.Interaction) -> None:
+    owner_id = os.getenv("DISCORD_OWNER_ID", "")
+    if not owner_id.isdecimal() or interaction.user.id != int(owner_id):
+        await interaction.response.send_message("이 명령을 실행할 권한이 없습니다.", ephemeral=True)
+        return
+    await interaction.response.defer(thinking=True, ephemeral=True)
+    try:
+        # lei 서버 쪽 제한(600초)보다 조금 길게 기다립니다.
+        async with aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=660)) as session:
+            async with session.post("http://lei:8080/up") as response:
+                result = await response.json()
+                message = result.get("message", "lei 결과가 없습니다.")
+    except (aiohttp.ClientError, TimeoutError):
+        logger.exception("lei up request failed")
+        message = "lei 서버에 연결할 수 없거나 시간이 초과됐습니다. 서버 로그를 확인하세요."
+    await send_result(interaction, message)
+
+
 MAX_ATTACHMENT_BYTES = 8 * 1024 * 1024
 MAX_TOTAL_ATTACHMENT_BYTES = 10 * 1024 * 1024
 
