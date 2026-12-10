@@ -152,8 +152,9 @@ async def repo_test(interaction: discord.Interaction) -> None:
 
 
 LEI_URL = "http://lei:8080"
-# lei 서버 쪽 제한(600초)보다 조금 길게 기다립니다.
-LEI_TIMEOUT = aiohttp.ClientTimeout(total=660)
+# /lei_add는 lore에서 받기(최대 600초)와 Fastmail 배달(최대 3600초씩)을 이어서 하므로 넉넉히 기다립니다.
+# 결과는 채널 메시지로 올리므로 커맨드 응답의 15분 제한과는 상관없습니다.
+LEI_TIMEOUT = aiohttp.ClientTimeout(total=8400)
 NO_MENTIONS = discord.AllowedMentions.none()
 
 
@@ -194,29 +195,31 @@ async def accept_then_report(interaction: discord.Interaction, accepted: str,
     await post_to_channel(interaction, await lei_request(method, path, payload))
 
 
-@bot.tree.command(name="lei_up", description="lore 메일 검색(lei up --all)을 지금 갱신합니다.")
+@bot.tree.command(name="lei_up", description="lore 메일 검색을 지금 갱신하고 Fastmail로 배달합니다(kgl pull).")
 async def lei_up(interaction: discord.Interaction) -> None:
     if not is_owner(interaction):
         await interaction.response.send_message("이 명령을 실행할 권한이 없습니다.", ephemeral=True)
         return
-    await accept_then_report(interaction, "📥 `lei up --all` 접수했습니다. 끝나면 결과를 올리겠습니다.",
+    await accept_then_report(interaction, "📥 `kgl pull` 접수했습니다. 끝나면 결과를 올리겠습니다.",
                              "POST", "/up")
 
 
-@bot.tree.command(name="lei_add", description="lore 메일 검색(lei)을 새로 등록하고 첫 메일을 받습니다.")
-@app_commands.describe(name="Fastmail lore/ 아래 폴더 이름 (예: rocket)",
+@bot.tree.command(name="lei_add", description="lore 메일 검색을 등록하고 Fastmail 폴더로 배달합니다.")
+@app_commands.describe(name="Fastmail 폴더 이름. 먼저 만들어 둘 것 (예: rocket)",
                        query="lei 검색어. 기간 조건 필수 (예: s:\"accel/rocket\" AND rt:2.weeks.ago..)",
                        inbox="lore 인박스 (기본값: all, 예: linux-staging, dri-devel)",
-                       threads="스레드 전체 받기 -t (기본값: 켜짐)")
+                       threads="스레드 전체 받기 -t (기본값: 켜짐)",
+                       backfill="처음 받은 메일도 Fastmail에 넣기 (기본값: 켜짐)")
 async def lei_add(interaction: discord.Interaction, name: str, query: str,
-                  inbox: str = "all", threads: bool = True) -> None:
+                  inbox: str = "all", threads: bool = True, backfill: bool = True) -> None:
     if not is_owner(interaction):
         await interaction.response.send_message("이 명령을 실행할 권한이 없습니다.", ephemeral=True)
         return
     accepted = (f"📥 `{name}` 검색 등록을 접수했습니다. 끝나면 결과를 올리겠습니다.\n"
-                f"인박스 `{inbox}` · 스레드 {'켜짐' if threads else '꺼짐'}\n```\n{query[:500]}\n```")
+                f"인박스 `{inbox}` · 스레드 {'켜짐' if threads else '꺼짐'} · 처음 받은 메일 {'넣음' if backfill else '안 넣음'}"
+                f"\n```\n{query[:500]}\n```")
     await accept_then_report(interaction, accepted, "POST", "/add",
-                             {"name": name, "query": query, "inbox": inbox, "threads": threads})
+                             {"name": name, "query": query, "inbox": inbox, "threads": threads, "backfill": backfill})
 
 
 @bot.tree.command(name="lei_list", description="등록된 lore 메일 검색(lei) 목록을 보여줍니다.")
@@ -228,7 +231,7 @@ async def lei_list(interaction: discord.Interaction) -> None:
     await send_result(interaction, await lei_request("GET", "/list"))
 
 
-@bot.tree.command(name="lei_forget", description="lore 메일 검색(lei)을 지웁니다. Fastmail 메일은 남습니다.")
+@bot.tree.command(name="lei_forget", description="lore 메일 검색과 배달 설정을 지웁니다. Fastmail 메일은 남습니다.")
 @app_commands.describe(name="/lei_list에 보이는 검색 이름")
 async def lei_forget(interaction: discord.Interaction, name: str) -> None:
     if not is_owner(interaction):
@@ -263,7 +266,7 @@ async def lei_notify_loop(channel_id: int) -> None:
                     text = "✅ lei 자동 갱신이 다시 성공했습니다."
                 else:
                     body = event.get("output") or ""
-                    text = f"⚠️ lei 자동 갱신 실패 (종료 코드 {event.get('code')})" + (f"\n```\n{body}\n```" if body else "")
+                    text = "⚠️ lei 자동 갱신 실패" + (f"\n{body}" if body else "")
                 await channel.send(text[:1900], allowed_mentions=NO_MENTIONS)
         except asyncio.CancelledError:
             raise

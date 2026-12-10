@@ -36,7 +36,6 @@ services:
     environment:
       LOG_LEVEL: ${LOG_LEVEL:-INFO}
       LEI_INTERVAL: ${LEI_INTERVAL:-1800}
-      LEI_IMAP_BASE: ${LEI_IMAP_BASE:-}
     volumes:
       - lei-home:/home/lei
     networks:

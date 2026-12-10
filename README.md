@@ -70,22 +70,42 @@ python main.py
 
 기본적으로 슬래시 명령 이름과 사용자·서버·채널 ID, 수신 메시지의 ID와 작성자·채널 ID를 로그에 기록합니다. 메시지 본문은 기본적으로 기록하지 않습니다. 본문을 확인하려면 Discord Developer Portal의 Bot 설정에서 **Message Content Intent**를 켜고 `.env`에 `LOG_MESSAGE_CONTENT=true`를 추가한 뒤 봇을 재시작하세요. 본문이 로그에 저장되므로 디버깅 후 끄는 것을 권합니다. 메시지 이벤트를 받으려면 봇에 해당 채널 보기 권한도 필요합니다.
 
-## lore 메일 검색 (lei)
+## lore 메일 검색 (lei + korgalore)
 
-`lei` 컨테이너가 lore.kernel.org 저장 검색을 30분(`LEI_INTERVAL`)마다 갱신하고, 결과를 Fastmail IMAP 폴더 `lore/<이름>`에 넣습니다. `.env`에 다음을 설정하세요.
+`lei` 컨테이너가 lore.kernel.org 검색 결과를 Fastmail 폴더로 배달합니다. 단계는 둘로 나뉩니다.
+
+1. lei가 lore에서 받은 메일을 컨테이너 안의 v2 저장소(`~/lei/<이름>`)에 씁니다.
+2. 30분(`LEI_INTERVAL`)마다 [korgalore](https://pypi.org/project/korgalore/)의 `kgl pull`이 `lei up`을 돌리고, 새 메일을 Fastmail 폴더 `<이름>`에 JMAP으로 넣습니다. 같은 Message-ID가 이미 폴더에 있으면 건너뜁니다.
+
+lei가 IMAP에 바로 쓰면 원거리 업로드가 느린 동안 lore 연결이 끊기곤 해서 이렇게 나눴습니다.
+
+### 처음 설정
+
+Fastmail에서 Mail 권한 API 토큰을 만들고, 컨테이너 볼륨에 저장합니다.
 
 ```sh
-LEI_IMAP_BASE=imaps://me%40example.com@imap.fastmail.com   # 저장할 IMAP 주소 (@는 %40)
-LEI_NOTIFY_CHANNEL_ID=채널ID                               # 자동 갱신 실패 알림 채널 (선택)
+docker compose exec -it lei bash
+umask 077
+cat > ~/.config/korgalore/fastmail-token.txt   # 토큰 붙여넣기, Enter, Ctrl-D
 ```
 
-IMAP 비밀번호는 처음 한 번 직접 입력해야 합니다. `docker compose exec -it lei bash`로 들어가 `lei q`를 실행하면 `lei-home` 볼륨에 저장됩니다.
+`~/.config/korgalore/korgalore.toml`에는 Fastmail 대상만 둡니다.
 
-Discord 명령은 모두 소유자 전용입니다.
+```toml
+[targets.fastmail]
+type = "jmap"
+server = "https://api.fastmail.com"
+username = "me@example.com"
+token_file = "/home/lei/.config/korgalore/fastmail-token.txt"
+```
 
-- `/lei_add name query [inbox] [threads]` — 검색을 등록하고 첫 메일을 받습니다. 접수 메시지를 바로 올리고, 끝나면 결과를 따로 올립니다. 검색어에는 `rt:2.weeks.ago..` 같은 기간 조건이 있어야 하며, `-`로 시작할 수 없습니다.
-- `/lei_up` — 모든 검색을 지금 갱신합니다.
-- `/lei_list` — 등록된 검색 목록을 봅니다.
-- `/lei_forget name` — 검색을 지웁니다. Fastmail 폴더와 메일은 남습니다. 같은 이름으로 다시 `/lei_add`하면 남아 있는 메일에 이어서 받습니다(`lei q -a`).
+검색마다 배달 설정은 `conf.d/<이름>.toml`에 들어가며, `/lei_add`가 만들고 `/lei_forget`이 지웁니다. `.env`의 `LEI_NOTIFY_CHANNEL_ID`에 채널 ID를 넣으면 자동 갱신이 실패하거나 다시 성공할 때 알림을 올립니다.
 
-lei 작업은 한 번에 하나만 실행하고, 한 번에 600초(`LEI_TIMEOUT`)까지 기다립니다.
+### Discord 명령 (모두 소유자 전용)
+
+- `/lei_add name query [inbox] [threads] [backfill]` — 검색을 등록합니다. **Fastmail에 `name` 폴더를 먼저 만들어 두세요.** korgalore는 폴더를 경로가 아니라 마지막 이름으로 찾으므로 같은 이름의 폴더가 둘이면 안 됩니다. `backfill`이 켜져 있으면 처음 받은 메일도 넣습니다. 검색어에는 `rt:2.weeks.ago..` 같은 기간 조건이 있어야 하고 `-`로 시작할 수 없습니다.
+- `/lei_up` — 지금 `kgl pull`을 실행합니다.
+- `/lei_list` — 등록된 검색을 봅니다.
+- `/lei_forget name` — 검색, 배달 설정, 서버의 v2 저장소를 지웁니다. Fastmail 폴더와 메일은 남습니다.
+
+`/lei_add`와 `/lei_up`은 접수 메시지를 바로 올리고, 끝나면 결과를 따로 올립니다. 처음 배달은 한 통에 0.7초쯤 걸려 수천 통이면 20분을 넘길 수 있습니다.
