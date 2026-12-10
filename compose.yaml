@@ -9,6 +9,7 @@ services:
       LOG_LEVEL: ${LOG_LEVEL:-INFO}
       LOG_MESSAGE_CONTENT: ${LOG_MESSAGE_CONTENT:-false}
       MAISHIFT_API_KEY: ${MAISHIFT_API_KEY:-}
+      LEI_NOTIFY_CHANNEL_ID: ${LEI_NOTIFY_CHANNEL_ID:-}
     networks:
       - default
       - jobs
@@ -35,6 +36,7 @@ services:
     environment:
       LOG_LEVEL: ${LOG_LEVEL:-INFO}
       LEI_INTERVAL: ${LEI_INTERVAL:-1800}
+      LEI_IMAP_BASE: ${LEI_IMAP_BASE:-}
     volumes:
       - lei-home:/home/lei
     networks:
