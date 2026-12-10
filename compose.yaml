@@ -27,6 +27,18 @@ services:
     networks:
       - default
       - jobs
+  lei:
+    build:
+      context: .
+      dockerfile: Dockerfile.lei
+    restart: unless-stopped
+    environment:
+      LOG_LEVEL: ${LOG_LEVEL:-INFO}
+      LEI_INTERVAL: ${LEI_INTERVAL:-1800}
+    volumes:
+      - lei-home:/home/lei
+    networks:
+      - default
   claude:
     profiles: ["manual"]
     image: alpaca-bot-claude
@@ -39,6 +51,7 @@ services:
 volumes:
   claude-home:
   jobs-data:
+  lei-home:
 
 networks:
   jobs:
