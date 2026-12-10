@@ -1,4 +1,3 @@
-import asyncio
 import base64
 import logging
 import os
@@ -36,9 +35,6 @@ class AlpacaBot(discord.Client):
         else:
             await self.tree.sync()
             logger.info("Synced global commands")
-        notify_channel = os.getenv("LEI_NOTIFY_CHANNEL_ID", "")
-        if notify_channel.isdecimal():
-            self.lei_notify_task = asyncio.create_task(lei_notify_loop(int(notify_channel)))
 
 
 bot = AlpacaBot()
@@ -149,127 +145,6 @@ async def repo_test(interaction: discord.Interaction) -> None:
         logger.exception("Repository test request failed")
         message = "작업 서버에 연결할 수 없습니다. 서버 로그를 확인하세요."
     await send_result(interaction, message)
-
-
-LEI_URL = "http://lei:8080"
-# lei 서버 쪽 제한(600초)보다 조금 길게 기다립니다.
-LEI_TIMEOUT = aiohttp.ClientTimeout(total=660)
-NO_MENTIONS = discord.AllowedMentions.none()
-
-
-def is_owner(interaction: discord.Interaction) -> bool:
-    owner_id = os.getenv("DISCORD_OWNER_ID", "")
-    return owner_id.isdecimal() and interaction.user.id == int(owner_id)
-
-
-async def lei_request(method: str, path: str, payload: dict | None = None) -> str:
-    """lei 서버에 요청하고 결과 메시지를 돌려줍니다. 실패도 메시지로 돌려줍니다."""
-    try:
-        async with aiohttp.ClientSession(timeout=LEI_TIMEOUT) as session:
-            async with session.request(method, LEI_URL + path, json=payload) as response:
-                result = await response.json()
-                return result.get("message", "lei 결과가 없습니다.")
-    except (aiohttp.ClientError, TimeoutError, ValueError):
-        logger.exception("lei request failed path=%s", path)
-        return "⚠️ lei 서버에 연결할 수 없거나 시간이 초과됐습니다. 서버 로그를 확인하세요."
-
-
-async def post_to_channel(interaction: discord.Interaction, content: str) -> None:
-    """결과를 채널에 새 메시지로 올립니다. 채널 메시지는 커맨드 응답의 15분 제한을 받지 않습니다."""
-    content = content[:1900]
-    channel = interaction.channel
-    if isinstance(channel, discord.abc.Messageable):
-        try:
-            await channel.send(content, allowed_mentions=NO_MENTIONS)
-            return
-        except discord.HTTPException:
-            logger.exception("Failed to send lei result to channel=%s", interaction.channel_id)
-    await interaction.followup.send(content, ephemeral=True, allowed_mentions=NO_MENTIONS)
-
-
-async def accept_then_report(interaction: discord.Interaction, accepted: str,
-                             method: str, path: str, payload: dict | None = None) -> None:
-    """접수 메시지를 바로 올리고, lei 작업이 끝나면 결과를 따로 올립니다."""
-    await interaction.response.send_message(accepted, allowed_mentions=NO_MENTIONS)
-    await post_to_channel(interaction, await lei_request(method, path, payload))
-
-
-@bot.tree.command(name="lei_up", description="lore 메일 검색(lei up --all)을 지금 갱신합니다.")
-async def lei_up(interaction: discord.Interaction) -> None:
-    if not is_owner(interaction):
-        await interaction.response.send_message("이 명령을 실행할 권한이 없습니다.", ephemeral=True)
-        return
-    await accept_then_report(interaction, "📥 `lei up --all` 접수했습니다. 끝나면 결과를 올리겠습니다.",
-                             "POST", "/up")
-
-
-@bot.tree.command(name="lei_add", description="lore 메일 검색(lei)을 새로 등록하고 첫 메일을 받습니다.")
-@app_commands.describe(name="Fastmail lore/ 아래 폴더 이름 (예: rocket)",
-                       query="lei 검색어. 기간 조건 필수 (예: s:\"accel/rocket\" AND rt:2.weeks.ago..)",
-                       inbox="lore 인박스 (기본값: all, 예: linux-staging, dri-devel)",
-                       threads="스레드 전체 받기 -t (기본값: 켜짐)")
-async def lei_add(interaction: discord.Interaction, name: str, query: str,
-                  inbox: str = "all", threads: bool = True) -> None:
-    if not is_owner(interaction):
-        await interaction.response.send_message("이 명령을 실행할 권한이 없습니다.", ephemeral=True)
-        return
-    accepted = (f"📥 `{name}` 검색 등록을 접수했습니다. 끝나면 결과를 올리겠습니다.\n"
-                f"인박스 `{inbox}` · 스레드 {'켜짐' if threads else '꺼짐'}\n```\n{query[:500]}\n```")
-    await accept_then_report(interaction, accepted, "POST", "/add",
-                             {"name": name, "query": query, "inbox": inbox, "threads": threads})
-
-
-@bot.tree.command(name="lei_list", description="등록된 lore 메일 검색(lei) 목록을 보여줍니다.")
-async def lei_list(interaction: discord.Interaction) -> None:
-    if not is_owner(interaction):
-        await interaction.response.send_message("이 명령을 실행할 권한이 없습니다.", ephemeral=True)
-        return
-    await interaction.response.defer(thinking=True, ephemeral=True)
-    await send_result(interaction, await lei_request("GET", "/list"))
-
-
-@bot.tree.command(name="lei_forget", description="lore 메일 검색(lei)을 지웁니다. Fastmail 메일은 남습니다.")
-@app_commands.describe(name="/lei_list에 보이는 검색 이름")
-async def lei_forget(interaction: discord.Interaction, name: str) -> None:
-    if not is_owner(interaction):
-        await interaction.response.send_message("이 명령을 실행할 권한이 없습니다.", ephemeral=True)
-        return
-    await interaction.response.defer(thinking=True, ephemeral=True)
-    await send_result(interaction, await lei_request("POST", "/forget", {"name": name}))
-
-
-LEI_NOTIFY_INTERVAL = 60
-
-
-async def lei_notify_loop(channel_id: int) -> None:
-    """lei 자동 실행이 실패하거나 다시 성공하면 알림 채널에 올립니다."""
-    await bot.wait_until_ready()
-    seen: int | None = None  # 처음에는 지난 기록을 다시 올리지 않고 현재 위치만 기억합니다.
-    while True:
-        try:
-            async with aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=30)) as session:
-                async with session.get(LEI_URL + "/events", params={"after": str(seen or 0)}) as response:
-                    data = await response.json()
-            latest = int(data.get("latest", 0))
-            if seen is not None and latest < seen:
-                # lei 컨테이너가 재시작돼 번호가 처음부터 다시 시작됐으니 처음부터 다시 받습니다.
-                seen = 0
-                continue
-            new_events = [] if seen is None else data.get("events", [])
-            seen = latest
-            channel = bot.get_channel(channel_id) or await bot.fetch_channel(channel_id)
-            for event in new_events:
-                if event.get("kind") == "timer_recovered":
-                    text = "✅ lei 자동 갱신이 다시 성공했습니다."
-                else:
-                    body = event.get("output") or ""
-                    text = f"⚠️ lei 자동 갱신 실패 (종료 코드 {event.get('code')})" + (f"\n```\n{body}\n```" if body else "")
-                await channel.send(text[:1900], allowed_mentions=NO_MENTIONS)
-        except asyncio.CancelledError:
-            raise
-        except Exception:
-            logger.warning("lei notify check failed", exc_info=True)
-        await asyncio.sleep(LEI_NOTIFY_INTERVAL)
 
 
 MAX_ATTACHMENT_BYTES = 8 * 1024 * 1024

@@ -69,23 +69,3 @@ python main.py
 ```
 
 기본적으로 슬래시 명령 이름과 사용자·서버·채널 ID, 수신 메시지의 ID와 작성자·채널 ID를 로그에 기록합니다. 메시지 본문은 기본적으로 기록하지 않습니다. 본문을 확인하려면 Discord Developer Portal의 Bot 설정에서 **Message Content Intent**를 켜고 `.env`에 `LOG_MESSAGE_CONTENT=true`를 추가한 뒤 봇을 재시작하세요. 본문이 로그에 저장되므로 디버깅 후 끄는 것을 권합니다. 메시지 이벤트를 받으려면 봇에 해당 채널 보기 권한도 필요합니다.
-
-## lore 메일 검색 (lei)
-
-`lei` 컨테이너가 lore.kernel.org 저장 검색을 30분(`LEI_INTERVAL`)마다 갱신하고, 결과를 Fastmail IMAP 폴더 `lore/<이름>`에 넣습니다. `.env`에 다음을 설정하세요.
-
-```sh
-LEI_IMAP_BASE=imaps://me%40example.com@imap.fastmail.com   # 저장할 IMAP 주소 (@는 %40)
-LEI_NOTIFY_CHANNEL_ID=채널ID                               # 자동 갱신 실패 알림 채널 (선택)
-```
-
-IMAP 비밀번호는 처음 한 번 직접 입력해야 합니다. `docker compose exec -it lei bash`로 들어가 `lei q`를 실행하면 `lei-home` 볼륨에 저장됩니다.
-
-Discord 명령은 모두 소유자 전용입니다.
-
-- `/lei_add name query [inbox] [threads]` — 검색을 등록하고 첫 메일을 받습니다. 접수 메시지를 바로 올리고, 끝나면 결과를 따로 올립니다. 검색어에는 `rt:2.weeks.ago..` 같은 기간 조건이 있어야 하며, `-`로 시작할 수 없습니다.
-- `/lei_up` — 모든 검색을 지금 갱신합니다.
-- `/lei_list` — 등록된 검색 목록을 봅니다.
-- `/lei_forget name` — 검색을 지웁니다. Fastmail 폴더와 메일은 남습니다. 같은 이름으로 다시 `/lei_add`하면 남아 있는 메일에 이어서 받습니다(`lei q -a`).
-
-lei 작업은 한 번에 하나만 실행하고, 한 번에 600초(`LEI_TIMEOUT`)까지 기다립니다.
