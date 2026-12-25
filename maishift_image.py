@@ -22,7 +22,8 @@ MARGIN = 24
 GAP = 12
 COLUMNS = 5
 HEADER_H = 120
-SECTION_H = 48
+SECTION_H = 64          # 구역 제목 영역
+SECTION_GAP = 44        # 신곡 블록과 구곡 블록 사이 여백 (가운데에 구분선)
 FOOTER_H = 52
 MAX_BYTES = 8 * 1024 * 1024
 
@@ -52,6 +53,9 @@ SECTIONS = (("new", "신곡 B15"), ("old", "구곡 B35"))
 WHITE = (255, 255, 255, 255)
 BLACK = (0, 0, 0, 255)
 GOLD = (255, 206, 84, 255)
+SMALL = (200, 202, 215, 255)
+DIVIDER = (60, 62, 78)
+SECTION_ACCENT = {"신곡 B15": (80, 200, 255), "구곡 B35": (255, 140, 90)}
 
 
 @lru_cache(maxsize=None)
@@ -126,7 +130,7 @@ PAD = 10
 
 
 def _card_classic(rank: int, chart_id: int, record: dict | None, jacket: Image.Image | None) -> Image.Image:
-    """재킷을 왼쪽에 작게 두고 정보는 오른쪽에 쓰는 카드입니다."""
+    """재킷을 왼쪽에 작게 두고, 오른쪽에 레이팅을 크게 쓰는 카드입니다."""
     tile = Image.new("RGBA", (CLASSIC_W, CLASSIC_H), (0, 0, 0, 0))
     draw = ImageDraw.Draw(tile)
     color = _labels(record)[3] if record else SUBTEXT
@@ -141,29 +145,27 @@ def _card_classic(rank: int, chart_id: int, record: dict | None, jacket: Image.I
         draw.rectangle((jx, jy, jx + j - 1, jy + j - 1), fill=PLACEHOLDER)
         draw.text((jx + j / 2, jy + j / 2), "?", font=font("bold", 40), fill=SUBTEXT, anchor="mm")
     number = f"#{rank}"
-    nfont = font("bold", 13)
-    nw = int(nfont.getlength(number))
-    draw.rounded_rectangle((jx, jy, jx + nw + 10, jy + 20), radius=4, fill=(0, 0, 0))
-    draw.text((jx + 5, jy + 10), number, font=nfont, fill=TEXT, anchor="lm")
+    nfont = font("bold", 12)
+    draw.rounded_rectangle((jx, jy, jx + nfont.getlength(number) + 10, jy + 18), radius=4, fill=(0, 0, 0))
+    draw.text((jx + 5, jy + 9), number, font=nfont, fill=TEXT, anchor="lm")
 
     tx = jx + j + 14
     right = CLASSIC_W - PAD
-    tw = right - tx
     if record is None:
-        draw.text((tx, 20), "기록 없음", font=font("bold", 17), fill=SUBTEXT)
-        draw.text((tx, 48), f"chartId {chart_id}", font=font("regular", 13), fill=SUBTEXT)
+        draw.text((tx, 20), "기록 없음", font=font("bold", 16), fill=SUBTEXT)
+        draw.text((tx, 46), f"chartId {chart_id}", font=font("regular", 12), fill=SUBTEXT)
         return tile
 
     level, kind, badges, _ = _labels(record)
-    draw.text((tx, 8), truncate(record.get("title", ""), font("bold", 17), tw), font=font("bold", 17), fill=TEXT)
-    draw.text((tx, 38), level, font=font("bold", 13), fill=color)
-    draw.text((right, 38), kind, font=font("bold", 13), fill=SUBTEXT, anchor="ra")
+    draw.text((tx, 7), truncate(record.get("title", ""), font("bold", 14), right - tx), font=font("bold", 14), fill=TEXT)
+    draw.text((tx, 28), level, font=font("bold", 12), fill=color)
+    draw.text((right, 28), kind, font=font("bold", 12), fill=SUBTEXT, anchor="ra")
+    draw.text((tx - 2, CLASSIC_H - 10), str(record["rating"]), font=font("bold", 50), fill=WHITE, anchor="ls")
     achievement = record["achievement"]
-    draw.text((tx, 56), f"{achievement / 10000:.4f}%", font=font("bold", 22), fill=TEXT)
-    draw.text((right, 62), rank_label(achievement), font=font("bold", 15), fill=BADGE_COLOR, anchor="ra")
-    draw.text((tx, 92), f"Rating {record['rating']}", font=font("regular", 14), fill=SUBTEXT)
+    draw.text((right, CLASSIC_H - 46), f"{achievement / 10000:.4f}%", font=font("bold", 14), fill=TEXT, anchor="rs")
+    draw.text((right, CLASSIC_H - 28), rank_label(achievement), font=font("bold", 13), fill=GOLD, anchor="rs")
     if badges:
-        draw.text((right, 93), badges, font=font("bold", 13), fill=BADGE_COLOR, anchor="ra")
+        draw.text((right, CLASSIC_H - 10), badges, font=font("bold", 11), fill=SMALL, anchor="rs")
     return tile
 
 
@@ -220,34 +222,40 @@ def _finish(tile: Image.Image, border: tuple) -> Image.Image:
 
 
 def _top_chips(draw: ImageDraw.ImageDraw, rank: int, record: dict | None) -> None:
-    _chip(draw, 8, 8, f"#{rank}", font("bold", 14), (0, 0, 0, 190))
+    _chip(draw, 6, 6, f"#{rank}", font("bold", 12), (0, 0, 0, 190), pad=5, h=19)
     if record is not None:
         level, kind, _, color = _labels(record)
-        x = _chip(draw, TILE - 8, 8, level, font("bold", 14), color + (255,), right=True)
-        _chip(draw, x - 4, 8, kind, font("bold", 13), (0, 0, 0, 190), right=True)
+        x = _chip(draw, TILE - 6, 6, level, font("bold", 12), color + (255,), right=True, pad=5, h=19)
+        _chip(draw, x - 3, 6, kind, font("bold", 11), (0, 0, 0, 190), right=True, pad=5, h=19)
 
 
-def _bottom_row(draw: ImageDraw.ImageDraw, record: dict, outlined: bool) -> None:
+def _bottom_block(draw: ImageDraw.ImageDraw, record: dict, outlined: bool) -> None:
+    """아래쪽: 곡명(작게), 왼쪽에 큰 레이팅 숫자, 오른쪽에 달성률·랭크·배지(작게)."""
     _, _, badges, _ = _labels(record)
-    stroke = 2 if outlined else 0
-    _outlined(draw, (10, TILE - 12), f"Rating {record['rating']}", font("bold", 15), (225, 225, 235, 255), "ls", stroke)
+    s1, s2 = (2, 3) if outlined else (0, 0)
+    _outlined(draw, (10, TILE - 84), truncate(record.get("title", ""), font("bold", 14), TILE - 20),
+              font("bold", 14), stroke=s1)
+    _outlined(draw, (8, TILE - 8), str(record["rating"]), font("bold", 58), WHITE, "ls", s2)
+    _outlined(draw, (TILE - 10, TILE - 46), f"{record['achievement'] / 10000:.4f}%", font("bold", 15), WHITE, "rs", s1)
+    _outlined(draw, (TILE - 10, TILE - 27), rank_label(record["achievement"]), font("bold", 14), GOLD, "rs", s1)
     if badges:
-        _outlined(draw, (TILE - 10, TILE - 12), badges, font("bold", 15), GOLD, "rs", stroke)
+        _outlined(draw, (TILE - 10, TILE - 9), badges, font("bold", 12), SMALL, "rs", s1)
+
+
+def _no_record(draw: ImageDraw.ImageDraw, chart_id: int, y: float) -> None:
+    _outlined(draw, (TILE / 2, y), "기록 없음", font("bold", 18), anchor="mm")
+    _outlined(draw, (TILE / 2, y + 24), f"chartId {chart_id}", font("regular", 12), (190, 190, 200, 255), "mm")
 
 
 def _card_gradient(rank: int, chart_id: int, record: dict | None, jacket: Image.Image | None) -> Image.Image:
     """재킷 전체 위에 아래쪽 그라디언트를 깔고 정보를 올립니다."""
-    tile = Image.alpha_composite(_jacket_tile(jacket), _gradient(int(TILE * 0.40), 238))
+    tile = Image.alpha_composite(_jacket_tile(jacket), _gradient(int(TILE * 0.42), 240))
     draw = ImageDraw.Draw(tile)
     _top_chips(draw, rank, record)
     if record is None:
-        _outlined(draw, (TILE / 2, TILE - 40), "기록 없음", font("bold", 20), anchor="mm")
-        _outlined(draw, (TILE / 2, TILE - 16), f"chartId {chart_id}", font("regular", 13), (190, 190, 200, 255), "mm")
+        _no_record(draw, chart_id, TILE - 44)
         return _finish(tile, UNKNOWN_COLOR)
-    _outlined(draw, (10, TILE - 96), truncate(record.get("title", ""), font("bold", 18), TILE - 20), font("bold", 18))
-    _outlined(draw, (10, TILE - 70), f"{record['achievement'] / 10000:.4f}%", font("bold", 30))
-    _outlined(draw, (TILE - 10, TILE - 62), rank_label(record["achievement"]), font("bold", 20), GOLD, "ra")
-    _bottom_row(draw, record, outlined=True)
+    _bottom_block(draw, record, outlined=True)
     return _finish(tile, _labels(record)[3])
 
 
@@ -257,45 +265,39 @@ def _card_band(rank: int, chart_id: int, record: dict | None, jacket: Image.Imag
     color = UNKNOWN_COLOR if record is None else _labels(record)[3]
     layer = Image.new("RGBA", (TILE, TILE), (0, 0, 0, 0))
     layer_draw = ImageDraw.Draw(layer)
-    layer_draw.rectangle((0, 0, TILE, 34), fill=color + (215,))
-    layer_draw.rectangle((0, TILE - 104, TILE, TILE), fill=(10, 10, 14, 200))
+    layer_draw.rectangle((0, 0, TILE, 28), fill=color + (215,))
+    layer_draw.rectangle((0, TILE - 92, TILE, TILE), fill=(10, 10, 14, 205))
     tile = Image.alpha_composite(tile, layer)
     draw = ImageDraw.Draw(tile)
     ink = _ink_on(color)
-    draw.text((10, 17), f"#{rank}", font=font("bold", 16), fill=ink, anchor="lm")
+    draw.text((10, 14), f"#{rank}", font=font("bold", 13), fill=ink, anchor="lm")
     if record is None:
-        draw.text((TILE / 2, TILE - 64), "기록 없음", font=font("bold", 20), fill=WHITE, anchor="mm")
-        draw.text((TILE / 2, TILE - 36), f"chartId {chart_id}", font=font("regular", 13),
-                  fill=(190, 190, 200, 255), anchor="mm")
+        _no_record(draw, chart_id, TILE - 56)
         return _finish(tile, color)
     level, kind, _, _ = _labels(record)
-    draw.text((TILE / 2, 17), level, font=font("bold", 16), fill=ink, anchor="mm")
-    draw.text((TILE - 10, 17), kind, font=font("bold", 15), fill=ink, anchor="rm")
-    draw.text((10, TILE - 98), truncate(record.get("title", ""), font("bold", 18), TILE - 20),
-              font=font("bold", 18), fill=WHITE)
-    draw.text((10, TILE - 72), f"{record['achievement'] / 10000:.4f}%", font=font("bold", 30), fill=WHITE)
-    draw.text((TILE - 10, TILE - 64), rank_label(record["achievement"]), font=font("bold", 20), fill=GOLD, anchor="ra")
-    _bottom_row(draw, record, outlined=False)
+    draw.text((TILE / 2, 14), level, font=font("bold", 13), fill=ink, anchor="mm")
+    draw.text((TILE - 10, 14), kind, font=font("bold", 12), fill=ink, anchor="rm")
+    _bottom_block(draw, record, outlined=False)
     return _finish(tile, color)
 
 
 def _card_focus(rank: int, chart_id: int, record: dict | None, jacket: Image.Image | None) -> Image.Image:
-    """재킷 전체를 어둡게 하고 달성률과 랭크를 가운데에 크게 씁니다."""
-    tile = Image.alpha_composite(_jacket_tile(jacket, faint=True), Image.new("RGBA", (TILE, TILE), (0, 0, 0, 120)))
+    """재킷 전체를 어둡게 하고 레이팅을 가운데에 아주 크게 씁니다."""
+    tile = Image.alpha_composite(_jacket_tile(jacket, faint=True), Image.new("RGBA", (TILE, TILE), (0, 0, 0, 130)))
     draw = ImageDraw.Draw(tile)
     _top_chips(draw, rank, record)
     if record is None:
-        _outlined(draw, (TILE / 2, TILE / 2), "기록 없음", font("bold", 22), anchor="mm")
-        _outlined(draw, (TILE / 2, TILE / 2 + 30), f"chartId {chart_id}", font("regular", 13), (190, 190, 200, 255), "mm")
+        _no_record(draw, chart_id, TILE / 2)
         return _finish(tile, UNKNOWN_COLOR)
-    _outlined(draw, (TILE / 2, 52), truncate(record.get("title", ""), font("bold", 18), TILE - 20), font("bold", 18),
-              anchor="mm")
-    _outlined(draw, (TILE / 2, TILE / 2 + 4), f"{record['achievement'] / 10000:.4f}%", font("bold", 36),
-              anchor="mm", stroke=3)
-    _outlined(draw, (TILE / 2, TILE / 2 + 44), rank_label(record["achievement"]), font("bold", 28), GOLD,
-              "mm", stroke=3)
-    _bottom_row(draw, record, outlined=True)
-    return _finish(tile, _labels(record)[3])
+    _, _, badges, color = _labels(record)
+    _outlined(draw, (TILE / 2, 44), truncate(record.get("title", ""), font("bold", 14), TILE - 20),
+              font("bold", 14), anchor="mm")
+    _outlined(draw, (TILE / 2, TILE / 2 + 2), str(record["rating"]), font("bold", 84), WHITE, "mm", 4)
+    line = f"{record['achievement'] / 10000:.4f}%  {rank_label(record['achievement'])}"
+    _outlined(draw, (TILE / 2, TILE / 2 + 58), line, font("bold", 16), GOLD, "mm")
+    if badges:
+        _outlined(draw, (TILE / 2, TILE - 16), badges, font("bold", 12), SMALL, "mm")
+    return _finish(tile, color)
 
 
 # ---------------------------------------------------------------- 레이아웃 목록과 전체 그리기
@@ -323,7 +325,7 @@ DEFAULT_LAYOUT = "classic"
 
 def image_size(layout: str, new_count: int, old_count: int) -> tuple[int, int]:
     spec = LAYOUTS[layout]
-    height = HEADER_H + FOOTER_H
+    height = HEADER_H + FOOTER_H + SECTION_GAP
     for count in (new_count, old_count):
         rows = _rows(count)
         height += SECTION_H + rows * spec.card_h + (rows - 1) * GAP
@@ -349,15 +351,24 @@ def render_b50(data: dict, index: dict[int, dict], jackets: dict[str, bytes | No
     draw.text((MARGIN, 22), f"@{data.get('handle', '')}", font=font("bold", 40), fill=TEXT)
     draw.text((MARGIN, 78), f"{data.get('region')} · 버전 {data.get('version')} · 동기화 {synced}",
               font=font("regular", 18), fill=SUBTEXT)
-    draw.text((width - MARGIN, 22), f"B50 {total}", font=font("bold", 40), fill=TEXT, anchor="ra")
-    draw.text((width - MARGIN, 78), " · ".join(f"{label.split()[0]} {sub}" for label, _, sub in sections),
+    draw.text((width - MARGIN, 18), str(total), font=font("bold", 52), fill=TEXT, anchor="ra")
+    draw.text((width - MARGIN, 82), " · ".join(f"{label.split()[0]} {sub}" for label, _, sub in sections),
               font=font("regular", 18), fill=SUBTEXT, anchor="ra")
 
     decoded: dict[str, Image.Image | None] = {}
     y = HEADER_H
-    for label, entries, subtotal in sections:
-        draw.text((MARGIN, y + 10), f"{label}  ·  {len(entries)}곡  ·  합계 {subtotal}",
-                  font=font("bold", 20), fill=TEXT)
+    for n, (label, entries, subtotal) in enumerate(sections):
+        if n:
+            y += SECTION_GAP
+            line_y = y - SECTION_GAP / 2
+            draw.line((MARGIN, line_y, width - MARGIN, line_y), fill=DIVIDER, width=2)
+        accent = SECTION_ACCENT.get(label, TEXT)
+        title_font = font("bold", 26)
+        draw.rounded_rectangle((MARGIN, y + 14, MARGIN + 6, y + 46), radius=3, fill=accent)
+        draw.text((MARGIN + 18, y + 30), label, font=title_font, fill=accent, anchor="lm")
+        draw.text((MARGIN + 34 + title_font.getlength(label), y + 32), f"{len(entries)}곡",
+                  font=font("regular", 16), fill=SUBTEXT, anchor="lm")
+        draw.text((width - MARGIN, y + 30), str(subtotal), font=title_font, fill=TEXT, anchor="rm")
         y += SECTION_H
         for i, (chart_id, record) in enumerate(entries):
             url = (index.get(chart_id) or {}).get("jacketUrl")
