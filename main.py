@@ -1,3 +1,4 @@
+import asyncio
 import base64
 import logging
 import os
@@ -7,7 +8,9 @@ import aiohttp
 import discord
 from discord import app_commands
 
+import maishift_cache
 import maishift_check as maishift
+import maishift_image
 
 
 logging.basicConfig(
@@ -292,6 +295,39 @@ async def maishift_b50(interaction: discord.Interaction, handle: str,
         await send_result(interaction, maishift.describe_error(err, handle))
         return
     logger.info("maishift b50 handle=%s remaining=%s", handle, limits.get("remaining"))
+    try:
+        image, ext = await render_b50_image(data, region_params(region)["region"])
+    except Exception:
+        # 이미지 생성이 실패하면(곡 목록 조회 실패 포함) 기존 텍스트 출력으로 대신합니다.
+        logger.exception("B50 image rendering failed handle=%s", handle)
+        await send_b50_text(interaction, data, handle)
+        return
+    sections = maishift_image.b50_sections(data)
+    subtotals = " / ".join(f"{label.split()[0]} {subtotal}" for label, _, subtotal in sections)
+    total = sum(subtotal for _, _, subtotal in sections)
+    content = (f"**@{data.get('handle', handle)}** B50 합계 {total} ({subtotals})\n"
+               "-# 데이터: maishift · SEGA와 무관한 비공식 앱")
+    file = discord.File(io.BytesIO(image), filename=f"b50_{data.get('handle', handle)}.{ext}")
+    await send_result(interaction, content, file=file)
+
+
+song_index = maishift_cache.SongIndex()
+jacket_cache = maishift_cache.JacketCache()
+
+
+async def render_b50_image(data: dict, region: str) -> tuple[bytes, str]:
+    """곡 목록과 재킷을 캐시에서 가져와 B50 이미지를 만듭니다."""
+    chart_ids = [chart_id for _, entries, _ in maishift_image.b50_sections(data) for chart_id, _ in entries]
+    index = await song_index.get(data.get("region") or region, maishift_get, needed=chart_ids)
+    urls = [(index.get(chart_id) or {}).get("jacketUrl") for chart_id in chart_ids]
+    jackets = await jacket_cache.get_many(urls)
+    logger.info("B50 jackets requested=%d loaded=%d", len(set(filter(None, urls))),
+                sum(1 for value in jackets.values() if value))
+    return await asyncio.to_thread(maishift_image.render_b50, data, index, jackets)
+
+
+async def send_b50_text(interaction: discord.Interaction, data: dict, handle: str) -> None:
+    """B50 목록을 텍스트로 보냅니다. 길면 요약과 함께 전체 목록을 파일로 첨부합니다."""
     text = maishift.format_b50(data)
     block = f"```\n{text}\n```"
     if len(block) <= 1900:

@@ -35,11 +35,15 @@ python maishift_check.py ratelimit 내핸들    # 429가 날 때까지 반복 (�
 Discord에서도 같은 조회를 할 수 있습니다. `.env`에 `MAISHIFT_API_KEY=발급받은_키`를 추가하고 `docker compose up -d --build`로 반영하세요.
 
 - `/profile handle:핸들 [region]` — 이름과 레이팅 (5유닛)
-- `/b50 handle:핸들 [region]` — B50 목록 (10유닛). 메시지 길이 제한을 넘으면 요약과 함께 전체 목록을 텍스트 파일로 첨부합니다.
+- `/b50 handle:핸들 [region]` — B50 카드 이미지 (10유닛). 신곡 15곡과 구곡 35곡을 재킷과 함께 PNG로 그리고, 본문에는 합계를 씁니다. 이미지를 만들지 못하면 기존 텍스트 목록으로 대신 보냅니다. 메시지 길이 제한을 넘으면 요약과 함께 전체 목록을 텍스트 파일로 첨부합니다.
+
+`/b50` 이미지에는 곡 목록(`/api/v1/songs`, 10유닛)이 필요합니다. 곡 목록은 6시간 동안 캐시하므로 처음 실행할 때나 캐시가 만료됐을 때만 10유닛을 더 씁니다. B50에 곡 목록에 없는 곡이 있으면 캐시가 10분보다 오래됐을 때 다시 받습니다. 재킷은 곡 목록의 `jacketUrl`(SEGA 서버)에서 내려받아 `maishift-cache` 볼륨에 보관합니다. 캐시 위치는 `MAISHIFT_CACHE_DIR`로 바꿀 수 있으며 로컬 기본값은 `./.cache/maishift`입니다. maishift 개발자 약관은 재킷을 API가 준 URL로만 쓰고 복사·재호스팅하지 말라고 요구합니다. 디스크 캐시와 Discord 업로드는 이 조건과 충돌할 수 있으니 운영 전에 확인하세요. 이미지 하단에는 출처(maishift)와 SEGA와 무관한 비공식 앱이라는 표기가 들어갑니다.
+
+곡명 표시용으로 Noto Sans CJK JP 폰트(`assets/fonts`, SIL Open Font License 1.1)를 포함합니다. `python maishift_image.py records.json songs.json out.png`로 저장한 API 응답에서 재킷 없는 미리보기를 만들 수 있습니다.
 
 두 명령은 공개 데이터만 읽으므로 소유자 제한 없이 누구나 실행할 수 있으며, 앱 예산을 함께 사용합니다.
 
-앱 예산은 120유닛이고 초당 2유닛씩 회복됩니다. 오류 안내문은 `python -m unittest tests.test_maishift_check`로 네트워크 없이 확인할 수 있습니다.
+앱 예산은 120유닛이고 초당 2유닛씩 회복됩니다. 오류 안내문, 이미지 렌더링, 캐시 동작은 `python -m unittest tests.test_maishift_check tests.test_maishift_image tests.test_maishift_cache`로 외부 네트워크 없이 확인할 수 있습니다.
 
 ## Docker로 실행
 

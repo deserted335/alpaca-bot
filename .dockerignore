@@ -1,4 +1,5 @@
 .env
+.cache
 .git
 __pycache__/
 *.py[cod]
