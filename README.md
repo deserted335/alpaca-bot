@@ -49,8 +49,14 @@ Discord에서도 같은 조회를 할 수 있습니다. `.env`에 `MAISHIFT_API_
 
 1. Discord Developer Portal에서 애플리케이션과 Bot을 만들고 Bot Token을 준비합니다.
 2. `.env.example`을 `.env`로 복사한 뒤 `DISCORD_TOKEN`을 채웁니다.
-3. 개발 서버에 명령을 바로 등록하려면 `DISCORD_GUILD_ID`에 해당 서버 ID를 설정합니다. 생략하면 명령을 전역으로 등록하며, Discord 반영까지 시간이 걸릴 수 있습니다.
-4. Discord OAuth2 URL Generator에서 `bot`과 `applications.commands` 스코프를 선택해 봇을 서버에 초대합니다.
+3. `DISCORD_GUILD_ID`에 개발 서버 ID를 설정합니다. 소유자 전용 명령(`/run`, `/repo_test`, `/develop`, `/pr`)은 이 서버에만 등록됩니다. `/ping`, `/profile`, `/b50`은 전역으로 등록되어 봇을 초대한 모든 서버에서 쓸 수 있습니다. 생략하면 모든 명령을 전역으로 등록합니다. 전역 명령은 Discord 클라이언트를 새로고침해야 보일 수 있습니다. 메시지 로그는 `DISCORD_GUILD_ID`를 설정했을 때 개발 서버의 메시지만 기록합니다.
+4. Discord OAuth2 URL Generator에서 `bot`과 `applications.commands` 스코프를 선택해 봇을 서버에 초대합니다. 다음 URL을 써도 됩니다. `<앱 ID>`는 Developer Portal의 Application ID입니다.
+
+   ```text
+   https://discord.com/oauth2/authorize?client_id=<앱 ID>&scope=bot%20applications.commands&permissions=35840
+   ```
+
+   이 URL은 View Channels, Send Messages, Attach Files 권한을 요청합니다. 다른 서버에 추가할 때도 같은 URL을 쓰며 설정을 바꿀 필요는 없습니다. 본인이 관리하지 않는 서버에 넣으려면 Developer Portal › Bot의 **Public Bot**을 켜야 합니다. maishift 앱 예산(120유닛, 초당 2유닛 회복)은 모든 서버가 함께 쓰므로 사용자가 늘면 요청 한도 초과(429)가 잦아질 수 있습니다.
 5. 실행합니다.
 
 ```sh

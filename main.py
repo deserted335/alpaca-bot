@@ -19,6 +19,10 @@ logging.basicConfig(
 )
 logger = logging.getLogger("alpaca_bot")
 
+# 소유자 전용 명령을 등록할 개발 서버입니다. 없으면 모든 명령을 전역으로 등록합니다.
+_guild_id = os.getenv("DISCORD_GUILD_ID", "").strip()
+DEV_GUILD = discord.Object(id=int(_guild_id)) if _guild_id.isdecimal() else None
+
 
 class AlpacaBot(discord.Client):
     def __init__(self) -> None:
@@ -28,16 +32,13 @@ class AlpacaBot(discord.Client):
         self.tree = app_commands.CommandTree(self)
 
     async def setup_hook(self) -> None:
-        # Guild-scoped commands update immediately and are convenient for development.
-        guild_id = os.getenv("DISCORD_GUILD_ID")
-        if guild_id:
-            guild = discord.Object(id=int(guild_id))
-            self.tree.copy_global_to(guild=guild)
-            await self.tree.sync(guild=guild)
-            logger.info("Synced commands to guild %s", guild_id)
-        else:
-            await self.tree.sync()
-            logger.info("Synced global commands")
+        # 공개 명령은 전역으로 등록해 봇을 초대한 모든 서버에서 쓰게 합니다.
+        synced = await self.tree.sync()
+        logger.info("Synced %d global commands", len(synced))
+        if DEV_GUILD is not None:
+            # 개발 서버의 길드 명령을 소유자 전용 명령으로 교체합니다(예전 복사본 정리 포함).
+            synced = await self.tree.sync(guild=DEV_GUILD)
+            logger.info("Synced %d commands to guild %s", len(synced), DEV_GUILD.id)
 
 
 bot = AlpacaBot()
@@ -114,7 +115,7 @@ async def ping(interaction: discord.Interaction) -> None:
     await interaction.response.send_message("Pong!")
 
 
-@bot.tree.command(name="run", description="격리된 작업 컨테이너에서 실행을 확인합니다.")
+@bot.tree.command(name="run", description="격리된 작업 컨테이너에서 실행을 확인합니다.", guild=DEV_GUILD)
 async def run(interaction: discord.Interaction) -> None:
     owner_id = os.getenv("DISCORD_OWNER_ID", "")
     if not owner_id.isdecimal() or interaction.user.id != int(owner_id):
@@ -132,7 +133,7 @@ async def run(interaction: discord.Interaction) -> None:
     await send_result(interaction, message)
 
 
-@bot.tree.command(name="repo_test", description="저장소 복사본에서 수정과 테스트를 확인합니다.")
+@bot.tree.command(name="repo_test", description="저장소 복사본에서 수정과 테스트를 확인합니다.", guild=DEV_GUILD)
 async def repo_test(interaction: discord.Interaction) -> None:
     owner_id = os.getenv("DISCORD_OWNER_ID", "")
     if not owner_id.isdecimal() or interaction.user.id != int(owner_id):
@@ -154,7 +155,7 @@ MAX_ATTACHMENT_BYTES = 8 * 1024 * 1024
 MAX_TOTAL_ATTACHMENT_BYTES = 10 * 1024 * 1024
 
 
-@bot.tree.command(name="develop", description="Claude에게 저장소 수정 작업을 요청합니다.")
+@bot.tree.command(name="develop", description="Claude에게 저장소 수정 작업을 요청합니다.", guild=DEV_GUILD)
 @app_commands.describe(task="수행할 작업", file1="참고할 파일이나 이미지 (선택)",
                        file2="참고할 파일이나 이미지 (선택)", file3="참고할 파일이나 이미지 (선택)")
 async def develop(interaction: discord.Interaction, task: str,
@@ -206,7 +207,7 @@ async def develop(interaction: discord.Interaction, task: str,
         await send_job_id(interaction, job_id)
 
 
-@bot.tree.command(name="pr", description="검토한 작업으로 GitHub 초안 PR을 만듭니다.")
+@bot.tree.command(name="pr", description="검토한 작업으로 GitHub 초안 PR을 만듭니다.", guild=DEV_GUILD)
 @app_commands.describe(job_id="/develop 결과에 표시된 작업 ID")
 async def create_pr(interaction: discord.Interaction, job_id: str) -> None:
     owner_id = os.getenv("DISCORD_OWNER_ID", "")
@@ -356,6 +357,8 @@ async def on_interaction(interaction: discord.Interaction) -> None:
 @bot.event
 async def on_message(message: discord.Message) -> None:
     if message.author == bot.user:
+        return
+    if DEV_GUILD is not None and (message.guild is None or message.guild.id != DEV_GUILD.id):
         return
     logger.info("Message user=%s guild=%s channel=%s message=%s",
                 message.author.id, message.guild.id if message.guild else None,
