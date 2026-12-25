@@ -19,9 +19,11 @@ def jacket_bytes(color):
     return out.getvalue()
 
 
-def height_for(rows_new, rows_old):
-    rows = lambda n: n * mi.CARD_H + (n - 1) * mi.GAP
-    return mi.HEADER_H + mi.FOOTER_H + 2 * mi.SECTION_H + rows(rows_new) + rows(rows_old)
+def size_for(layout, rows_new, rows_old):
+    spec = mi.LAYOUTS[layout]
+    rows = lambda n: n * spec.card_h + (n - 1) * mi.GAP
+    width = 2 * mi.MARGIN + mi.COLUMNS * spec.card_w + (mi.COLUMNS - 1) * mi.GAP
+    return width, mi.HEADER_H + mi.FOOTER_H + 2 * mi.SECTION_H + rows(rows_new) + rows(rows_old)
 
 
 class RenderTests(unittest.TestCase):
@@ -32,17 +34,30 @@ class RenderTests(unittest.TestCase):
         jackets["https://j/3"] = b"not an image"
         data = {"handle": "me", "region": "intl", "version": 25, "syncedAt": "2026-12-01T00:00:00Z",
                 "records": records, "best": {"new": list(range(1, 16)), "old": list(range(16, 51))}}
-        image, ext = mi.render_b50(data, index, jackets)
-        self.assertEqual(ext, "png")
-        with Image.open(io.BytesIO(image)) as img:
-            self.assertEqual(img.format, "PNG")
-            self.assertEqual(img.size, (mi.WIDTH, height_for(3, 7)))
+        for layout in mi.LAYOUTS:
+            with self.subTest(layout=layout):
+                image, ext = mi.render_b50(data, index, jackets, layout)
+                self.assertEqual(ext, "png")
+                with Image.open(io.BytesIO(image)) as img:
+                    self.assertEqual(img.format, "PNG")
+                    self.assertEqual(img.size, size_for(layout, 3, 7))
+                    self.assertEqual(img.size, mi.image_size(layout, 15, 35))
+
+    def test_default_layout_is_classic(self):
+        data = {"handle": "me", "records": [record(1)], "best": {"new": [1], "old": []}}
+        self.assertEqual(mi.render_b50(data, {}, {}), mi.render_b50(data, {}, {}, "classic"))
 
     def test_missing_chart_and_empty_new(self):
         data = {"handle": "me", "records": [record(1)], "best": {"new": [], "old": [1, 99]}}
-        image, _ = mi.render_b50(data, {}, {})
-        with Image.open(io.BytesIO(image)) as img:
-            self.assertEqual(img.size, (mi.WIDTH, height_for(1, 1)))
+        for layout in mi.LAYOUTS:
+            with self.subTest(layout=layout):
+                image, _ = mi.render_b50(data, {}, {}, layout)
+                with Image.open(io.BytesIO(image)) as img:
+                    self.assertEqual(img.size, size_for(layout, 1, 1))
+
+    def test_unknown_layout(self):
+        with self.assertRaises(ValueError):
+            mi.render_b50({"records": [], "best": {}}, {}, {}, "nope")
 
     def test_sections(self):
         data = {"records": [record(1, 300), record(2, 320)], "best": {"new": [2], "old": [1, 99]}}

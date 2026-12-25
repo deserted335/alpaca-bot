@@ -9,6 +9,6 @@ COPY requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt
 
 COPY assets/ ./assets/
-COPY main.py maishift_check.py maishift_cache.py maishift_image.py ./
+COPY main.py maishift_check.py maishift_cache.py maishift_image.py guild_settings.py ./
 
 CMD ["python", "main.py"]
