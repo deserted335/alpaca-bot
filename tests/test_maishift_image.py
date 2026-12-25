@@ -23,7 +23,7 @@ def size_for(layout, rows_new, rows_old):
     spec = mi.LAYOUTS[layout]
     rows = lambda n: n * spec.card_h + (n - 1) * mi.GAP
     width = 2 * mi.MARGIN + mi.COLUMNS * spec.card_w + (mi.COLUMNS - 1) * mi.GAP
-    return width, mi.HEADER_H + mi.FOOTER_H + 2 * mi.SECTION_H + rows(rows_new) + rows(rows_old)
+    return width, mi.HEADER_H + mi.FOOTER_H + 2 * mi.SECTION_H + mi.SECTION_GAP + rows(rows_new) + rows(rows_old)
 
 
 class RenderTests(unittest.TestCase):
