@@ -10,8 +10,11 @@ services:
       LOG_MESSAGE_CONTENT: ${LOG_MESSAGE_CONTENT:-false}
       MAISHIFT_API_KEY: ${MAISHIFT_API_KEY:-}
       MAISHIFT_CACHE_DIR: /cache
+      BOT_DATA_DIR: /data
+      B50_DEFAULT_LAYOUT: ${B50_DEFAULT_LAYOUT:-classic}
     volumes:
       - maishift-cache:/cache
+      - bot-data:/data
     networks:
       - default
       - jobs
@@ -43,6 +46,7 @@ volumes:
   claude-home:
   jobs-data:
   maishift-cache:
+  bot-data:
 
 networks:
   jobs:

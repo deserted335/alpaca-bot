@@ -8,6 +8,7 @@ import aiohttp
 import discord
 from discord import app_commands
 
+import guild_settings
 import maishift_cache
 import maishift_check as maishift
 import maishift_image
@@ -284,11 +285,34 @@ async def maishift_profile(interaction: discord.Interaction, handle: str,
     await send_result(interaction, maishift.format_profile(data))
 
 
+LAYOUT_CHOICES = [app_commands.Choice(name=f"{spec.label} ({name})", value=name)
+                  for name, spec in maishift_image.LAYOUTS.items()]
+LAYOUT_SETTING = "b50_layout"
+settings = guild_settings.GuildSettings()
+
+
+def default_layout() -> str:
+    """서버 설정이 없을 때 쓰는 레이아웃입니다. B50_DEFAULT_LAYOUT 환경변수로 바꿀 수 있습니다."""
+    name = os.getenv("B50_DEFAULT_LAYOUT", "").strip()
+    return name if name in maishift_image.LAYOUTS else maishift_image.DEFAULT_LAYOUT
+
+
+def guild_layout(guild_id: int | None) -> str:
+    """서버 기본 레이아웃을 돌려줍니다. 설정이 없거나 지금 없는 레이아웃이면 전역 기본값을 씁니다."""
+    name = settings.get(guild_id, LAYOUT_SETTING)
+    return name if name in maishift_image.LAYOUTS else default_layout()
+
+
+def layout_label(name: str) -> str:
+    return f"{maishift_image.LAYOUTS[name].label} ({name})"
+
+
 @bot.tree.command(name="b50", description="maishift 공개 기록에서 B50(신곡 15 + 구곡 35)을 보여줍니다.")
-@app_commands.describe(handle="maishift 핸들", region="지역 (기본값: intl)")
-@app_commands.choices(region=REGION_CHOICES)
+@app_commands.describe(handle="maishift 핸들", region="지역 (기본값: intl)", style="레이아웃 (기본값: 서버 설정)")
+@app_commands.choices(region=REGION_CHOICES, style=LAYOUT_CHOICES)
 async def maishift_b50(interaction: discord.Interaction, handle: str,
-                       region: app_commands.Choice[str] | None = None) -> None:
+                       region: app_commands.Choice[str] | None = None,
+                       style: app_commands.Choice[str] | None = None) -> None:
     await interaction.response.defer(thinking=True, ephemeral=True)
     try:
         data, limits = await maishift_get(maishift.profile_path(handle, "/records"), region_params(region))
@@ -297,7 +321,8 @@ async def maishift_b50(interaction: discord.Interaction, handle: str,
         return
     logger.info("maishift b50 handle=%s remaining=%s", handle, limits.get("remaining"))
     try:
-        image, ext = await render_b50_image(data, region_params(region)["region"])
+        layout = style.value if style else guild_layout(interaction.guild_id)
+        image, ext = await render_b50_image(data, region_params(region)["region"], layout)
     except Exception:
         # 이미지 생성이 실패하면(곡 목록 조회 실패 포함) 기존 텍스트 출력으로 대신합니다.
         logger.exception("B50 image rendering failed handle=%s", handle)
@@ -316,7 +341,7 @@ song_index = maishift_cache.SongIndex()
 jacket_cache = maishift_cache.JacketCache()
 
 
-async def render_b50_image(data: dict, region: str) -> tuple[bytes, str]:
+async def render_b50_image(data: dict, region: str, layout: str) -> tuple[bytes, str]:
     """곡 목록과 재킷을 캐시에서 가져와 B50 이미지를 만듭니다."""
     chart_ids = [chart_id for _, entries, _ in maishift_image.b50_sections(data) for chart_id, _ in entries]
     index = await song_index.get(data.get("region") or region, maishift_get, needed=chart_ids)
@@ -324,7 +349,31 @@ async def render_b50_image(data: dict, region: str) -> tuple[bytes, str]:
     jackets = await jacket_cache.get_many(urls)
     logger.info("B50 jackets requested=%d loaded=%d", len(set(filter(None, urls))),
                 sum(1 for value in jackets.values() if value))
-    return await asyncio.to_thread(maishift_image.render_b50, data, index, jackets)
+    return await asyncio.to_thread(maishift_image.render_b50, data, index, jackets, layout)
+
+
+@bot.tree.command(name="b50_style", description="이 서버의 /b50 기본 레이아웃을 보거나 바꿉니다.")
+@app_commands.describe(style="새 기본 레이아웃 (비우면 현재 설정을 보여줍니다)")
+@app_commands.choices(style=LAYOUT_CHOICES)
+@app_commands.guild_only()
+@app_commands.default_permissions(manage_guild=True)
+async def b50_style(interaction: discord.Interaction, style: app_commands.Choice[str] | None = None) -> None:
+    if interaction.guild_id is None:
+        await interaction.response.send_message("서버에서만 쓸 수 있는 명령입니다.", ephemeral=True)
+        return
+    if style is None:
+        current = guild_layout(interaction.guild_id)
+        options = ", ".join(f"`{name}`" for name in maishift_image.LAYOUTS)
+        await interaction.response.send_message(
+            f"이 서버의 /b50 기본 레이아웃: **{layout_label(current)}**\n선택지: {options}", ephemeral=True)
+        return
+    if not interaction.permissions.manage_guild:
+        await interaction.response.send_message("서버 관리하기 권한이 있어야 바꿀 수 있습니다.", ephemeral=True)
+        return
+    await settings.set(interaction.guild_id, LAYOUT_SETTING, style.value)
+    logger.info("b50 layout set guild=%s user=%s layout=%s", interaction.guild_id, interaction.user.id, style.value)
+    await interaction.response.send_message(
+        f"이 서버의 /b50 기본 레이아웃을 **{layout_label(style.value)}**로 바꿨습니다.", ephemeral=True)
 
 
 async def send_b50_text(interaction: discord.Interaction, data: dict, handle: str) -> None:
