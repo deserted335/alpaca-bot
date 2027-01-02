@@ -226,6 +226,24 @@ async def create_pr(interaction: discord.Interaction, job_id: str) -> None:
         await send_result(interaction, "PR 요청에 실패했습니다. GitHub 브랜치와 서버 로그를 확인하세요.")
 
 
+@bot.tree.command(name="wake", description="데스크탑을 켭니다 (Wake-on-LAN).", guild=DEV_GUILD)
+async def wake(interaction: discord.Interaction) -> None:
+    owner_id = os.getenv("DISCORD_OWNER_ID", "")
+    if not owner_id.isdecimal() or interaction.user.id != int(owner_id):
+        await interaction.response.send_message("이 명령을 실행할 권한이 없습니다.", ephemeral=True)
+        return
+    await interaction.response.defer(thinking=True, ephemeral=True)
+    try:
+        async with aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=150)) as session:
+            async with session.post("http://worker:8080/wake") as response:
+                result = await response.json()
+                message = result.get("message", "작업 결과가 없습니다.")
+    except (aiohttp.ClientError, TimeoutError):
+        logger.exception("Wake request failed")
+        message = "작업 서버에 연결할 수 없습니다. 서버 로그를 확인하세요."
+    await send_result(interaction, message)
+
+
 REGION_CHOICES = [
     app_commands.Choice(name="국제판 (intl)", value="intl"),
     app_commands.Choice(name="일본판 (jp)", value="jp"),
