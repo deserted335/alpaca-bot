@@ -1,5 +1,6 @@
 import asyncio
 import base64
+import ipaddress
 import json
 import os
 import re
@@ -280,5 +281,69 @@ async def create_pr(request: web.Request) -> web.Response:
 
 
 app.router.add_post("/pr", create_pr)
+
+
+# 호스트 네트워크로 띄운 일회용 컨테이너에서 실행합니다. Docker 내부 네트워크의 브로드캐스트는 집 네트워크에 닿지 않습니다.
+WOL_SCRIPT = """import socket, sys, time
+packet = b"\\xff" * 6 + bytes.fromhex(sys.argv[1].replace(":", "")) * 16
+sock = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+sock.setsockopt(socket.SOL_SOCKET, socket.SO_BROADCAST, 1)
+for _ in range(3):
+    sock.sendto(packet, (sys.argv[2], 9))
+    time.sleep(0.3)
+"""
+WOL_PORTS = (22, 445, 3389)
+WOL_WAIT_SECONDS = 90
+WOL_POLL_SECONDS = 3
+
+
+async def port_answers(host: str, port: int) -> bool:
+    """연결되거나 거부되면 켜져 있는 것입니다. 꺼진 PC는 응답이 없거나 도달할 수 없습니다."""
+    try:
+        _, writer = await asyncio.wait_for(asyncio.open_connection(host, port), timeout=2)
+    except ConnectionRefusedError:
+        return True
+    except (OSError, asyncio.TimeoutError):
+        return False
+    writer.close()
+    return True
+
+
+async def is_awake(host: str) -> bool:
+    return any(await asyncio.gather(*(port_answers(host, port) for port in WOL_PORTS)))
+
+
+async def wake(request: web.Request) -> web.Response:
+    mac, host = os.getenv("WOL_MAC", "").strip(), os.getenv("WOL_HOST", "").strip()
+    broadcast = os.getenv("WOL_BROADCAST", "").strip()
+    try:
+        ipaddress.IPv4Address(host)
+        ipaddress.IPv4Address(broadcast)
+        valid = re.fullmatch(r"[0-9A-Fa-f]{2}(:[0-9A-Fa-f]{2}){5}", mac) is not None
+    except ValueError:
+        valid = False
+    if not valid:
+        return web.json_response({"message": "서버의 WOL_MAC, WOL_HOST, WOL_BROADCAST 설정을 확인하세요."}, status=400)
+    if await is_awake(host):
+        return web.json_response({"message": "🟢 데스크탑이 이미 켜져 있습니다."})
+    try:
+        code, output = await command(
+            "docker", "run", "--rm", "--network", "host", "--memory", "64m", "--pids-limit", "32",
+            "--read-only", "--cap-drop", "ALL", "--security-opt", "no-new-privileges", "--user", "65534:65534",
+            os.getenv("WOL_IMAGE", "alpaca-bot-worker"), "python", "-c", WOL_SCRIPT, mac, broadcast, timeout=30)
+    except (OSError, asyncio.TimeoutError):
+        code, output = 1, "실행 오류 또는 시간 초과"
+    if code:
+        return web.json_response({"message": "깨우기 신호를 보내지 못했습니다:\n" + output[-1000:]}, status=500)
+    loop = asyncio.get_running_loop()
+    start = loop.time()
+    while loop.time() - start < WOL_WAIT_SECONDS:
+        await asyncio.sleep(WOL_POLL_SECONDS)
+        if await is_awake(host):
+            return web.json_response({"message": f"🟢 데스크탑이 켜졌습니다. ({round(loop.time() - start)}초)"})
+    return web.json_response({"message": f"🟠 신호는 보냈지만 {WOL_WAIT_SECONDS}초 안에 응답이 없습니다. 부팅이 느리거나 WOL 설정이 꺼져 있을 수 있습니다."})
+
+
+app.router.add_post("/wake", wake)
 if __name__ == "__main__":
     web.run_app(app, host="0.0.0.0", port=8080)

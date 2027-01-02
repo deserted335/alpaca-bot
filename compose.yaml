@@ -27,6 +27,10 @@ services:
       CLAUDE_VOLUME: ${COMPOSE_PROJECT_NAME:-alpaca-bot}_claude-home
       CLAUDE_IMAGE: alpaca-bot-claude
       GITHUB_TOKEN: ${GITHUB_TOKEN:-}
+      WOL_IMAGE: ${COMPOSE_PROJECT_NAME:-alpaca-bot}-worker
+      WOL_MAC: ${WOL_MAC:-}
+      WOL_HOST: ${WOL_HOST:-}
+      WOL_BROADCAST: ${WOL_BROADCAST:-}
     volumes:
       - /var/run/docker.sock:/var/run/docker.sock
       - jobs-data:/data

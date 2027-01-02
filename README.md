@@ -23,6 +23,7 @@ maimai 기록 조회(maishift API)와 Claude Code 기반 개발 자동화를 제
 | `/repo_test` | 저장소 복제·문법 검사 테스트 |
 | `/develop task:작업내용 [file1~3]` | Claude Code가 코드를 수정해 patch 파일로 전달 |
 | `/pr job_id:작업ID` | `/develop` 결과로 초안 PR 생성 |
+| `/wake` | 같은 네트워크의 데스크탑 켜기 (Wake-on-LAN) |
 
 > ⚠️ `/repo_test`, `/develop`, `/pr`의 대상 저장소는 `worker.py`에 `deserted335/alpaca-bot`으로 고정돼 있습니다. 직접 운영하려면 이 주소를 본인 저장소로 바꾸세요.
 
@@ -60,6 +61,7 @@ maimai 기록 조회(maishift API)와 Claude Code 기반 개발 자동화를 제
 | `DISCORD_GUILD_ID` | | 개발 서버 ID. 설정하면 소유자 전용 명령은 이 서버에만 등록 |
 | `DISCORD_OWNER_ID` | | 소유자 전용 명령을 쓸 사용자 ID |
 | `GITHUB_TOKEN` | | `/pr`용. 대상 저장소의 Contents·Pull requests 쓰기 권한 |
+| `WOL_MAC`, `WOL_HOST`, `WOL_BROADCAST` | | `/wake`로 켤 PC의 MAC 주소, IP, 브로드캐스트 주소 (예: `192.168.0.255`). 봇 서버가 그 PC와 같은 네트워크에 있어야 함 |
 | `B50_DEFAULT_LAYOUT` | | `/b50` 전역 기본 레이아웃 (기본 `classic`) |
 | `LOG_LEVEL` | | 로그 수준 (기본 `INFO`) |
 | `LOG_MESSAGE_CONTENT` | | `true`면 메시지 본문도 기록 (Portal에서 **Message Content Intent** 필요) |
